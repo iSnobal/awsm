@@ -293,7 +293,3 @@ def output_timestep(s, tstep, options, output_vars):
     for key in snow_out:
         if key.lower() in output_vars:
             options["output"]["snow"].variables[key][index, :] = snow[key]
-
-    # sync to disk
-    options["output"]["snow"].sync()
-    options["output"]["em"].sync()
