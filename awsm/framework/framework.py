@@ -3,23 +3,22 @@ import os
 import sys
 from datetime import datetime
 
-import pandas as pd
-import numpy as np
 import netCDF4 as nc
+import numpy as np
+import pandas as pd
 import pytz
-from inicheck.config import MasterConfig, UserConfig
-from inicheck.output import print_config_report, generate_config
-from inicheck.tools import get_user_config, check_config
-from smrf.utils import utils
 import smrf
-
-
-import smrf.framework.logger as logger
+from inicheck.config import MasterConfig, UserConfig
+from inicheck.output import generate_config, print_config_report
+from inicheck.tools import check_config, get_user_config
+from smrf.framework import logger
+from smrf.output.output_netcdf import OutputNetcdf
+from smrf.utils import utils
 
 from awsm.data.init_model import ModelInit
 from awsm.framework import ascii_art
-from awsm.interface.smrf_connector import SMRFConnector
 from awsm.interface.ipysnobal import PySnobal
+from awsm.interface.smrf_connector import SMRFConnector
 
 
 class AWSM:
@@ -73,6 +72,10 @@ class AWSM:
 
         # threads for running iSnobal
         self.ithreads = self.config["awsm system"]["ithreads"]
+
+        # Number of threads to use for compression of netCDF files
+        OutputNetcdf.set_compression_threads(self.ithreads)
+
         # ipysnobal parameters
         self.ipy_threads = self.ithreads
         self.ipy_init_type = self.config["files"]["init_type"]
