@@ -1,4 +1,5 @@
 import os
+import unittest
 from unittest import mock
 
 from inicheck.tools import cast_all_variables
@@ -19,6 +20,39 @@ class TestAWSM(AWSMTestCase):
             AWSM(config)
 
             self.assertEqual("2", os.environ[OutputNetcdf.BLOSC_THREADS_ENV])
+
+
+class TestAWSMSetup(AWSMTestCase):
+    """
+    Test the setup steps of AWSM with the RME config
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.awsm = AWSM(cls.config_file)
+
+    def test_output_folder(self):
+        self.assertTrue(os.path.isdir(self.awsm.path_output))
+
+    def test_project_description(self):
+        with open(os.path.join(self.awsm.path_wy, "projectDescription.txt")) as f:
+            self.assertEqual(f.read(), "fast rme test run")
+
+    def test_model_settings(self):
+        self.assertTrue(self.awsm.do_smrf)
+        self.assertEqual(self.awsm.model_type, "ipysnobal")
+        self.assertEqual(self.awsm.mass_thresh, [60, 10, 1])
+
+    def test_output_variables_lower_case(self):
+        self.assertIn("swi", self.awsm.pysnobal_output_vars)
+
+    def test_config_backup(self):
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(self.awsm.path_output, "awsm_config_backup.ini")
+            )
+        )
 
 
 class TestLogging(AWSMTestCase):
@@ -47,3 +81,35 @@ class TestLogging(AWSMTestCase):
 
         self.assertIsNone(setup.call_args.args[0]["log_file"])
         self.assertFalse(os.path.exists(a.path_log))
+
+
+class TestParseUpdateWithLidar(unittest.TestCase):
+    """
+    Test reading the lidar update settings
+    """
+
+    def test_no_update(self):
+        awsm = mock.MagicMock(config={})
+
+        AWSM.parse_update_with_lidar(awsm)
+
+        self.assertFalse(awsm.update_depth)
+
+    def test_update(self):
+        awsm = mock.MagicMock(
+            config={
+                "update depth": {
+                    "update": True,
+                    "update_file": "depth.nc",
+                    "buffer": 400,
+                    "flight_numbers": [1, 2],
+                }
+            }
+        )
+
+        AWSM.parse_update_with_lidar(awsm)
+
+        self.assertTrue(awsm.update_depth)
+        self.assertEqual(awsm.update_file, "depth.nc")
+        self.assertEqual(awsm.update_buffer, 400)
+        self.assertEqual(awsm.flight_numbers, [1, 2])
