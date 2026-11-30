@@ -139,9 +139,7 @@ class AWSM:
     def read_config(self, config):
         if isinstance(config, str):
             if not os.path.isfile(config):
-                raise Exception(
-                    "Configuration file does not exist --> {}".format(config)
-                )
+                raise Exception(f"Configuration file does not exist --> {config}")
             configFile = config
 
             try:
@@ -232,9 +230,7 @@ class AWSM:
         # setup the logging
         logfile = None
         if self.config["awsm system"]["log_to_file"]:
-            logfile = os.path.join(
-                self.path_log, "log_{}.out".format(self.folder_date_stamp)
-            )
+            logfile = os.path.join(self.path_log, f"log_{self.folder_date_stamp}.out")
 
         self.config["awsm system"]["log_file"] = logfile
         logger.setup_logging(self.config["awsm system"], ("awsm", logger.SMRF_LOGGER))
@@ -244,7 +240,7 @@ class AWSM:
         if self._logger.level == logging.DEBUG and not os.getenv(
             "SUPPRESS_AWSM_STDOUT"
         ):
-            print("Logging to file: {}".format(logfile))
+            print(f"Logging to file: {logfile}")
 
         self._logger.info(ascii_art.MOUNTAIN_SM)
         self._logger.info(ascii_art.TITLE_SM)
@@ -279,7 +275,7 @@ class AWSM:
         return os.path.join(
             self.path_dr,
             self.config["paths"]["basin"],
-            "wy{}".format(water_year),
+            f"wy{water_year}",
             self.config["paths"]["project_name"],
         )
 
@@ -292,22 +288,17 @@ class AWSM:
             return self.start_date.strftime(self.DATE_FOLDER_FORMAT)
 
         elif config_value == "start_end":
-            return "{}_{}".format(
-                self.start_date.strftime(self.DATE_FOLDER_FORMAT),
-                self.end_date.strftime(self.DATE_FOLDER_FORMAT),
-            )
+            return f"{self.start_date.strftime(self.DATE_FOLDER_FORMAT)}_{self.end_date.strftime(self.DATE_FOLDER_FORMAT)}"
 
         else:
-            raise ValueError("Unknown folder date style: {}".format(config_value))
+            raise ValueError(f"Unknown folder date style: {config_value}")
 
     def set_path_output(self):
         """
         Set the output path
         """
         self.folder_date_stamp = self.format_folder_date_style()
-        self.path_output = os.path.join(
-            self.path_wy, "run{}".format(self.folder_date_stamp)
-        )
+        self.path_output = os.path.join(self.path_wy, f"run{self.folder_date_stamp}")
 
     def mk_directories(self):
         """
@@ -359,9 +350,7 @@ class AWSM:
         if not os.path.exists(path_name):
             os.makedirs(path_name)
         else:
-            self.tmp_log.append(
-                "Directory --{}-- exists, not creating.\n".format(path_name)
-            )
+            self.tmp_log.append(f"Directory --{path_name}-- exists, not creating.\n")
 
     def __enter__(self):
         self.start_time = datetime.now()
@@ -372,9 +361,7 @@ class AWSM:
         Provide some logging info about when AWSM was closed
         """
 
-        self._logger.info(
-            "AWSM finished in: {}".format(datetime.now() - self.start_time)
-        )
+        self._logger.info(f"AWSM finished in: {datetime.now() - self.start_time}")
         self._logger.info("AWSM closed --> %s" % datetime.now())
 
 
