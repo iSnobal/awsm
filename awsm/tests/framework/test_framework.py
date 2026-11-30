@@ -55,6 +55,16 @@ class TestAWSMSetup(AWSMTestCase):
         )
 
 
+class TestReadConfig(unittest.TestCase):
+    """
+    Test the error for a config of the wrong type
+    """
+
+    def test_wrong_type(self):
+        with self.assertRaises(TypeError):
+            AWSM.read_config(mock.MagicMock(), 1)
+
+
 class TestParseUpdateWithLidar(unittest.TestCase):
     """
     Test reading the lidar update settings

@@ -57,35 +57,22 @@ class AWSM:
     def smrf_config_sections(self):
         return MasterConfig(modules="smrf").cfg.keys()
 
-    def read_config(self, config):
+    def read_config(self, config) -> None:
+        """
+        Read and check the user config file (.ini)
+        """
         if isinstance(config, str):
-            if not os.path.isfile(config):
-                raise Exception(f"Configuration file does not exist --> {config}")
-            configFile = config
-
-            try:
-                combined_mcfg = MasterConfig(modules=["smrf", "awsm"])
-
-                # Read in the original users config
-                self.ucfg = get_user_config(configFile, mcfg=combined_mcfg)
-                self.configFile = configFile
-
-            except UnicodeDecodeError as e:
-                print(e)
-                raise Exception(
-                    "The configuration file is not encoded in UTF-8, please change and retry"
-                )
+            self.ucfg = get_user_config(config, modules=["smrf", "awsm"])
 
         elif isinstance(config, UserConfig):
             self.ucfg = config
 
         else:
-            raise Exception(
+            raise TypeError(
                 "Config passed to AWSM is neither file name nor UserConfig instance"
             )
 
         warnings, errors = check_config(self.ucfg)
-
         if len(errors) > 0:
             print_config_report(warnings, errors)
             print("Errors in the config file. See configuration status report above.")
