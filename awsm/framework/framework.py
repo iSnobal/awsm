@@ -46,7 +46,7 @@ class AWSM:
         self.parse_time()
         self.parse_folder_structure()
         self.create_log()
-        self.mk_directories()
+        self.prepare_output()
 
         # ################## Decide which modules to run #####################
         self.do_smrf = self.config["awsm master"]["run_smrf"]
@@ -277,12 +277,12 @@ class AWSM:
         self.folder_date_stamp = self.format_folder_date_style()
         self.path_output = os.path.join(self.path_wy, f"run{self.folder_date_stamp}")
 
-    def mk_directories(self) -> None:
+    def prepare_output(self) -> None:
         """
         Create the output directory and the project description
         """
         self._logger.info("AWSM creating directories")
-        self.make_directories(self.path_output)
+        os.makedirs(self.path_output, exist_ok=True)
         self.create_project_description()
 
     def create_project_description(self):
@@ -296,18 +296,6 @@ class AWSM:
                 f.write(self.config["paths"]["project_description"])
         else:
             self._logger.info("Description file already exists")
-
-    def make_directories(self, path_name):
-        """
-        Creates directory if it does not exist.
-
-        Args:
-            path_name (str): path to the directory to create
-        """
-        if not os.path.exists(path_name):
-            os.makedirs(path_name)
-        else:
-            self._logger.info(f"Directory --{path_name}-- exists, not creating.")
 
     def __enter__(self):
         self.start_time = datetime.now()
