@@ -22,16 +22,6 @@ from awsm.interface.smrf_connector import SMRFConnector
 
 
 class AWSM:
-    """
-    Args:
-        configFile (str):  path to configuration file.
-
-    Returns:
-        AWSM class instance.
-
-    Attributes:
-    """
-
     DATE_FOLDER_FORMAT = "%Y%m%d"
 
     def __init__(self, config):
@@ -41,75 +31,15 @@ class AWSM:
             config: string path to the config file or inicheck UserConfig
                 instance
         """
-
         self.read_config(config)
         self.parse_time()
         self.parse_folder_structure()
         self.create_log()
         self.prepare_output()
-
-        # ################## Decide which modules to run #####################
-        self.do_smrf = self.config["awsm master"]["run_smrf"]
-        self.model_type = self.config["awsm master"]["model_type"]
-
-        # options for masking isnobal
-        self.mask_isnobal = self.config["awsm master"]["mask_isnobal"]
-
-        # store smrf version if running smrf
-        self.smrf_version = smrf.version.__version__
-
-        # Time step mass thresholds for iSnobal
-        self.mass_thresh = []
-        self.mass_thresh.append(self.config["grid"]["thresh_normal"])
-        self.mass_thresh.append(self.config["grid"]["thresh_medium"])
-        self.mass_thresh.append(self.config["grid"]["thresh_small"])
-
-        # threads for running iSnobal
-        self.ithreads = self.config["awsm system"]["ithreads"]
-
-        # Number of threads to use for compression of netCDF files
-        OutputNetcdf.set_compression_threads(self.ithreads)
-
-        # ipysnobal parameters
-        self.ipy_threads = self.ithreads
-        self.ipy_init_type = self.config["files"]["init_type"]
-        self.forcing_data_type = self.config.get("ipysnobal", {}).get(
-            "forcing_data_type", {}
-        )
-        # how often to save output form iSnobal
-        self.output_freq = self.config["awsm system"]["output_frequency"]
-
-        # pysnobal output variables
-        self.pysnobal_output_vars = self.config["awsm system"]["variables"]
-        self.pysnobal_output_vars = [wrd.lower() for wrd in self.pysnobal_output_vars]
-        # snow and emname
-        self.snow_name = self.config["awsm system"]["snow_name"]
-        self.em_name = self.config["awsm system"]["em_name"]
-        # iSnobal active layer
-        self.active_layer = self.config["grid"]["active_layer"]
-
-        # read in update depth parameters
-        self.update_depth = self.config.get("update depth", {}).get("update", False)
-        if self.update_depth:
-            self.update_file = self.config["update depth"]["update_file"]
-            self.update_buffer = self.config["update depth"]["buffer"]
-            self.flight_numbers = self.config["update depth"]["flight_numbers"]
-            # if flights to use is not list, make it a list
-            if self.flight_numbers is not None:
-                if not isinstance(self.flight_numbers, list):
-                    self.flight_numbers = [self.flight_numbers]
-
-        self.soil_temp = self.config["soil_temp"]["temp"]
-        # ################ Topo data for iSnobal ##################
+        self.parse_model_settings()
+        self.parse_update_with_lidar()
         self.load_topo()
-
-        # ################ Generate config backup ##################
-        # if self.config['output']['input_backup']:
-        # set location for backup and output backup of awsm sections
-        config_backup_location = os.path.join(
-            self.path_output, "awsm_config_backup.ini"
-        )
-        generate_config(self.ucfg, config_backup_location)
+        self.backup_config()
 
         self.smrf_connector = SMRFConnector(self)
 
@@ -163,6 +93,144 @@ class AWSM:
 
         self.config = self.ucfg.cfg
 
+    def parse_time(self):
+        """
+        Parse the time configuration
+        """
+        self.start_date = pd.to_datetime(self.config["time"]["start_date"])
+        self.end_date = pd.to_datetime(self.config["time"]["end_date"])
+        self.time_step = self.config["time"]["time_step"]
+        self.tzinfo = pytz.timezone(self.config["time"]["time_zone"])
+
+        # date to use for finding the water year
+        self.start_date = self.start_date.replace(tzinfo=self.tzinfo)
+        self.end_date = self.end_date.replace(tzinfo=self.tzinfo)
+
+        # find water year hour of start and end date
+        self.start_wyhr = int(utils.water_day(self.start_date)[0] * 24)
+        self.end_wyhr = int(utils.water_day(self.end_date)[0] * 24)
+
+    def parse_folder_structure(self) -> None:
+        """
+        Parse the config to get the folder structure
+        """
+        self.path_dr = os.path.abspath(self.config["paths"]["path_dr"])
+
+        # setting to output in separate daily folders
+        self.daily_folders = self.config["awsm system"]["daily_folders"]
+
+        water_year = utils.water_day(self.start_date)[1]
+        self.path_wy = os.path.join(
+            self.path_dr,
+            self.config["paths"]["basin"],
+            f"wy{water_year}",
+            self.config["paths"]["project_name"],
+        )
+        self.set_path_output()
+        self.path_log = os.path.join(self.path_output, "logs")
+
+        # name of temporary smrf file to write out
+        self.smrfini = os.path.join(self.path_wy, "tmp_smrf_config.ini")
+        self.forecastini = os.path.join(self.path_wy, "tmp_smrf_forecast_config.ini")
+
+    def set_path_output(self) -> None:
+        """
+        Set the output path from the folder date style
+        """
+        start = self.start_date.strftime(self.DATE_FOLDER_FORMAT)
+        folder_date_style = self.config["paths"]["folder_date_style"]
+        if folder_date_style == "day":
+            self.folder_date_stamp = start
+        else:
+            end = self.end_date.strftime(self.DATE_FOLDER_FORMAT)
+            self.folder_date_stamp = f"{start}_{end}"
+
+        self.path_output = os.path.join(self.path_wy, f"run{self.folder_date_stamp}")
+
+    def create_log(self) -> None:
+        """
+        Send the AWSM and SMRF loggers to the log file or the console.
+        """
+        logfile = None
+        if self.config["awsm system"]["log_to_file"]:
+            logfile = os.path.join(self.path_log, f"log_{self.folder_date_stamp}.out")
+
+        self.config["awsm system"]["log_file"] = logfile
+        logger.setup_logging(self.config["awsm system"], ("awsm", logger.SMRF_LOGGER))
+        self._logger = logging.getLogger(__name__)
+
+        self._logger.info(ascii_art.MOUNTAIN_SM)
+        self._logger.info(ascii_art.TITLE_SM)
+
+    def prepare_output(self) -> None:
+        """
+        Create the output directory and the project description
+        """
+        self._logger.info("AWSM creating directories")
+        os.makedirs(self.path_output, exist_ok=True)
+
+        fp_desc = os.path.join(self.path_wy, "projectDescription.txt")
+        if not os.path.isfile(fp_desc):
+            with open(fp_desc, "w") as f:
+                f.write(self.config["paths"]["project_description"])
+        else:
+            self._logger.info("Description file already exists")
+
+    def parse_model_settings(self) -> None:
+        """
+        Parse the config for the models set up to run with their settings
+        """
+        self.do_smrf = self.config["awsm master"]["run_smrf"]
+        self.model_type = self.config["awsm master"]["model_type"]
+
+        # options for masking isnobal
+        self.mask_isnobal = self.config["awsm master"]["mask_isnobal"]
+
+        # store smrf version if running smrf
+        self.smrf_version = smrf.version.__version__
+
+        # Time step mass thresholds for iSnobal
+        self.mass_thresh = []
+        self.mass_thresh.append(self.config["grid"]["thresh_normal"])
+        self.mass_thresh.append(self.config["grid"]["thresh_medium"])
+        self.mass_thresh.append(self.config["grid"]["thresh_small"])
+
+        # threads for running iSnobal
+        self.ithreads = self.config["awsm system"]["ithreads"]
+
+        # Number of threads to use for compression of netCDF files
+        OutputNetcdf.set_compression_threads(self.ithreads)
+
+        # ipysnobal parameters
+        self.ipy_threads = self.ithreads
+        self.ipy_init_type = self.config["files"]["init_type"]
+        self.forcing_data_type = self.config.get("ipysnobal", {}).get(
+            "forcing_data_type", {}
+        )
+        # how often to save output form iSnobal
+        self.output_freq = self.config["awsm system"]["output_frequency"]
+
+        # pysnobal output variables
+        self.pysnobal_output_vars = self.config["awsm system"]["variables"]
+        self.pysnobal_output_vars = [wrd.lower() for wrd in self.pysnobal_output_vars]
+        # snow and emname
+        self.snow_name = self.config["awsm system"]["snow_name"]
+        self.em_name = self.config["awsm system"]["em_name"]
+        # iSnobal active layer
+        self.active_layer = self.config["grid"]["active_layer"]
+
+        self.soil_temp = self.config["soil_temp"]["temp"]
+
+    def parse_update_with_lidar(self) -> None:
+        """
+        Parse the config for updating the snow depth from lidar flights
+        """
+        self.update_depth = self.config.get("update depth", {}).get("update", False)
+        if self.update_depth:
+            self.update_file = self.config["update depth"]["update_file"]
+            self.update_buffer = self.config["update depth"]["buffer"]
+            self.flight_numbers = self.config["update depth"]["flight_numbers"]
+
     def load_topo(self):
         self.topo = smrf.data.load_topo.Topo(self.config["topo"])
 
@@ -180,55 +248,14 @@ class AWSM:
 
         f.close()
 
-    def parse_time(self):
+    def backup_config(self) -> None:
         """
-        Parse the time configuration
+        Write the full config to the output directory
         """
-
-        self.start_date = pd.to_datetime(self.config["time"]["start_date"])
-        self.end_date = pd.to_datetime(self.config["time"]["end_date"])
-        self.time_step = self.config["time"]["time_step"]
-        self.tzinfo = pytz.timezone(self.config["time"]["time_zone"])
-
-        # date to use for finding wy
-        self.start_date = self.start_date.replace(tzinfo=self.tzinfo)
-        self.end_date = self.end_date.replace(tzinfo=self.tzinfo)
-
-        # find water year hour of start and end date
-        self.start_wyhr = int(utils.water_day(self.start_date)[0] * 24)
-        self.end_wyhr = int(utils.water_day(self.end_date)[0] * 24)
-
-    def parse_folder_structure(self) -> None:
-        """
-        Parse the config to get the folder structure
-        """
-        self.path_dr = os.path.abspath(self.config["paths"]["path_dr"])
-
-        # setting to output in separate daily folders
-        self.daily_folders = self.config["awsm system"]["daily_folders"]
-
-        self.path_wy = self.basin_path()
-        self.set_path_output()
-        self.path_log = os.path.join(self.path_output, "logs")
-
-        # name of temporary smrf file to write out
-        self.smrfini = os.path.join(self.path_wy, "tmp_smrf_config.ini")
-        self.forecastini = os.path.join(self.path_wy, "tmp_smrf_forecast_config.ini")
-
-    def create_log(self) -> None:
-        """
-        Send the AWSM and SMRF loggers to the log file or the console.
-        """
-        logfile = None
-        if self.config["awsm system"]["log_to_file"]:
-            logfile = os.path.join(self.path_log, f"log_{self.folder_date_stamp}.out")
-
-        self.config["awsm system"]["log_file"] = logfile
-        logger.setup_logging(self.config["awsm system"], ("awsm", logger.SMRF_LOGGER))
-        self._logger = logging.getLogger(__name__)
-
-        self._logger.info(ascii_art.MOUNTAIN_SM)
-        self._logger.info(ascii_art.TITLE_SM)
+        config_backup_location = os.path.join(
+            self.path_output, "awsm_config_backup.ini"
+        )
+        generate_config(self.ucfg, config_backup_location)
 
     def run_smrf(self):
         """
@@ -242,60 +269,6 @@ class AWSM:
         Run PySnobal from previously run smrf forcing data
         """
         PySnobal(self).run_ipysnobal()
-
-    def basin_path(self):
-        """
-        Returns the path to the basin directory
-        """
-        water_year = utils.water_day(self.start_date)[1]
-
-        return os.path.join(
-            self.path_dr,
-            self.config["paths"]["basin"],
-            f"wy{water_year}",
-            self.config["paths"]["project_name"],
-        )
-
-    def format_folder_date_style(self):
-        """
-        Returns the folder date style
-        """
-        config_value = self.config["paths"]["folder_date_style"]
-        if config_value == "day":
-            return self.start_date.strftime(self.DATE_FOLDER_FORMAT)
-
-        elif config_value == "start_end":
-            return f"{self.start_date.strftime(self.DATE_FOLDER_FORMAT)}_{self.end_date.strftime(self.DATE_FOLDER_FORMAT)}"
-
-        else:
-            raise ValueError(f"Unknown folder date style: {config_value}")
-
-    def set_path_output(self):
-        """
-        Set the output path
-        """
-        self.folder_date_stamp = self.format_folder_date_style()
-        self.path_output = os.path.join(self.path_wy, f"run{self.folder_date_stamp}")
-
-    def prepare_output(self) -> None:
-        """
-        Create the output directory and the project description
-        """
-        self._logger.info("AWSM creating directories")
-        os.makedirs(self.path_output, exist_ok=True)
-        self.create_project_description()
-
-    def create_project_description(self):
-        """
-        Create a project description in the base water year directory
-        """
-        fp_desc = os.path.join(self.path_wy, "projectDescription.txt")
-
-        if not os.path.isfile(fp_desc):
-            with open(fp_desc, "w") as f:
-                f.write(self.config["paths"]["project_description"])
-        else:
-            self._logger.info("Description file already exists")
 
     def __enter__(self):
         self.start_time = datetime.now()
