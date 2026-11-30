@@ -2,6 +2,7 @@ import os
 import unittest
 from unittest import mock
 
+import numpy as np
 from inicheck.tools import cast_all_variables
 from smrf.output.output_netcdf import OutputNetcdf
 
@@ -46,6 +47,11 @@ class TestAWSMSetup(AWSMTestCase):
 
     def test_output_variables_lower_case(self):
         self.assertIn("swi", self.awsm.pysnobal_output_vars)
+
+    def test_topo_default_roughness(self):
+        np.testing.assert_array_equal(
+            self.awsm.topo.roughness, AWSM.DEFAULT_SURFACE_ROUGHNESS
+        )
 
     def test_config_backup(self):
         self.assertTrue(

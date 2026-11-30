@@ -23,6 +23,8 @@ from awsm.interface.smrf_connector import SMRFConnector
 
 class AWSM:
     DATE_FOLDER_FORMAT = "%Y%m%d"
+    # Surface roughness in meters when the topo has none
+    DEFAULT_SURFACE_ROUGHNESS = 0.005
 
     def __init__(self, config):
         """
@@ -195,22 +197,30 @@ class AWSM:
             self.update_buffer = self.config["update depth"]["buffer"]
             self.flight_numbers = self.config["update depth"]["flight_numbers"]
 
-    def load_topo(self):
+    def load_topo(self) -> None:
+        """
+        Load the topo and its surface roughness
+        """
         self.topo = smrf.data.load_topo.Topo(self.config["topo"])
 
         if not self.mask_isnobal:
             self.topo.mask = np.ones_like(self.topo.dem)
 
-        # see if roughness is in the topo
-        f = nc.Dataset(self.config["topo"]["filename"], "r")
-        f.set_always_mask(False)
-        if "roughness" not in f.variables.keys():
-            self._logger.warning("No surface roughness given in topo, setting to 5mm")
-            self.topo.roughness = 0.005 * np.ones_like(self.topo.dem)
-        else:
-            self.topo.roughness = f.variables["roughness"][:].astype(np.float64)
+        with nc.Dataset(self.config["topo"]["filename"], "r") as topo_file:
+            topo_file.set_always_mask(False)
 
-        f.close()
+            if "roughness" in topo_file.variables:
+                self.topo.roughness = topo_file.variables["roughness"][:].astype(
+                    np.float64
+                )
+            else:
+                self._logger.info(
+                    "No surface roughness given in topo, "
+                    f"setting to {self.DEFAULT_SURFACE_ROUGHNESS} m"
+                )
+                self.topo.roughness = np.full_like(
+                    self.topo.dem, self.DEFAULT_SURFACE_ROUGHNESS, dtype=np.float64
+                )
 
     def backup_config(self) -> None:
         """
