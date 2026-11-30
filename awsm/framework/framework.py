@@ -277,8 +277,9 @@ class AWSM:
         Provide some logging info about when AWSM was closed
         """
 
-        self._logger.info(f"AWSM finished in: {datetime.now() - self.start_time}")
-        self._logger.info("AWSM closed --> %s" % datetime.now())
+        end_time = datetime.now()
+        self._logger.info(f"AWSM finished in: {end_time - self.start_time}")
+        self._logger.info(f"AWSM closed --> {end_time}")
 
 
 def run_awsm(config: str | UserConfig) -> None:
