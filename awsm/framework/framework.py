@@ -53,10 +53,6 @@ class AWSM:
     def awsm_config_sections(self):
         return MasterConfig(modules="awsm").cfg.keys()
 
-    @property
-    def smrf_config_sections(self):
-        return MasterConfig(modules="smrf").cfg.keys()
-
     def read_config(self, config) -> None:
         """
         Read and check the user config file (.ini)
@@ -101,24 +97,15 @@ class AWSM:
         """
         Parse the config to get the folder structure
         """
-        self.path_dr = os.path.abspath(self.config["paths"]["path_dr"])
-
-        # setting to output in separate daily folders
-        self.daily_folders = self.config["awsm system"]["daily_folders"]
-
         water_year = utils.water_day(self.start_date)[1]
         self.path_wy = os.path.join(
-            self.path_dr,
+            os.path.abspath(self.config["paths"]["path_dr"]),
             self.config["paths"]["basin"],
             f"wy{water_year}",
             self.config["paths"]["project_name"],
         )
         self.set_path_output()
         self.path_log = os.path.join(self.path_output, "logs")
-
-        # name of temporary smrf file to write out
-        self.smrfini = os.path.join(self.path_wy, "tmp_smrf_config.ini")
-        self.forecastini = os.path.join(self.path_wy, "tmp_smrf_forecast_config.ini")
 
     def set_path_output(self) -> None:
         """
