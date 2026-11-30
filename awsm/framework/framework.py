@@ -43,16 +43,10 @@ class AWSM:
         """
 
         self.read_config(config)
-
-        # create blank log and error log because logger is not initialized yet
-        self.tmp_log = []
-        self.tmp_err = []
-        self.tmp_warn = []
-
         self.parse_time()
         self.parse_folder_structure()
-        self.mk_directories()
         self.create_log()
+        self.mk_directories()
 
         # ################## Decide which modules to run #####################
         self.do_smrf = self.config["awsm master"]["run_smrf"]
@@ -117,9 +111,6 @@ class AWSM:
         )
         generate_config(self.ucfg, config_backup_location)
 
-        # create log now that directory structure is done
-        # self.create_log()
-
         self.smrf_connector = SMRFConnector(self)
 
         # if we have a model, initialize it
@@ -182,7 +173,7 @@ class AWSM:
         f = nc.Dataset(self.config["topo"]["filename"], "r")
         f.set_always_mask(False)
         if "roughness" not in f.variables.keys():
-            self.tmp_warn.append("No surface roughness given in topo, setting to 5mm")
+            self._logger.warning("No surface roughness given in topo, setting to 5mm")
             self.topo.roughness = 0.005 * np.ones_like(self.topo.dem)
         else:
             self.topo.roughness = f.variables["roughness"][:].astype(np.float64)
@@ -207,51 +198,37 @@ class AWSM:
         self.start_wyhr = int(utils.water_day(self.start_date)[0] * 24)
         self.end_wyhr = int(utils.water_day(self.end_date)[0] * 24)
 
-    def parse_folder_structure(self):
+    def parse_folder_structure(self) -> None:
         """
         Parse the config to get the folder structure
         """
-
-        if self.config["paths"]["path_dr"] is not None:
-            self.path_dr = os.path.abspath(self.config["paths"]["path_dr"])
-        else:
-            print("No base path to drive given. Exiting now!")
-            sys.exit()
+        self.path_dr = os.path.abspath(self.config["paths"]["path_dr"])
 
         # setting to output in separate daily folders
         self.daily_folders = self.config["awsm system"]["daily_folders"]
 
-    def create_log(self):
-        """
-        Now that the directory structure is done, create log file and print out
-        saved logging statements.
-        """
+        self.path_wy = self.basin_path()
+        self.set_path_output()
+        self.path_log = os.path.join(self.path_output, "logs")
 
-        # setup the logging
+        # name of temporary smrf file to write out
+        self.smrfini = os.path.join(self.path_wy, "tmp_smrf_config.ini")
+        self.forecastini = os.path.join(self.path_wy, "tmp_smrf_forecast_config.ini")
+
+    def create_log(self) -> None:
+        """
+        Send the AWSM and SMRF loggers to the log file or the console.
+        """
         logfile = None
         if self.config["awsm system"]["log_to_file"]:
             logfile = os.path.join(self.path_log, f"log_{self.folder_date_stamp}.out")
 
         self.config["awsm system"]["log_file"] = logfile
         logger.setup_logging(self.config["awsm system"], ("awsm", logger.SMRF_LOGGER))
-
         self._logger = logging.getLogger(__name__)
-
-        if self._logger.level == logging.DEBUG and not os.getenv(
-            "SUPPRESS_AWSM_STDOUT"
-        ):
-            print(f"Logging to file: {logfile}")
 
         self._logger.info(ascii_art.MOUNTAIN_SM)
         self._logger.info(ascii_art.TITLE_SM)
-
-        # dump saved logs
-        for line in self.tmp_log:
-            self._logger.info(line)
-        for line in self.tmp_warn:
-            self._logger.warning(line)
-        for line in self.tmp_err:
-            self._logger.error(line)
 
     def run_smrf(self):
         """
@@ -300,33 +277,13 @@ class AWSM:
         self.folder_date_stamp = self.format_folder_date_style()
         self.path_output = os.path.join(self.path_wy, f"run{self.folder_date_stamp}")
 
-    def mk_directories(self):
+    def mk_directories(self) -> None:
         """
-        Create all needed directories starting from the working drive
+        Create the output directory and the project description
         """
-        self.tmp_log.append("AWSM creating directories")
-
-        self.path_wy = self.basin_path()
-        self.set_path_output()
-        self.path_log = os.path.join(self.path_output, "logs")
-
-        # name of temporary smrf file to write out
-        self.smrfini = os.path.join(self.path_wy, "tmp_smrf_config.ini")
-        self.forecastini = os.path.join(self.path_wy, "tmp_smrf_forecast_config.ini")
-
-        # Only start if your drive exists
-        if os.path.exists(self.path_dr):
-            self.make_directories(self.path_output)
-            self.make_directories(self.path_log)
-            self.create_project_description()
-
-        else:
-            self.tmp_err.append(
-                "Base directory did not exist, not safe to continue. Make sure base "
-                "directory exists before running."
-            )
-            print(self.tmp_err)
-            sys.exit()
+        self._logger.info("AWSM creating directories")
+        self.make_directories(self.path_output)
+        self.create_project_description()
 
     def create_project_description(self):
         """
@@ -338,7 +295,7 @@ class AWSM:
             with open(fp_desc, "w") as f:
                 f.write(self.config["paths"]["project_description"])
         else:
-            self.tmp_log.append("Description file already exists\n")
+            self._logger.info("Description file already exists")
 
     def make_directories(self, path_name):
         """
@@ -350,7 +307,7 @@ class AWSM:
         if not os.path.exists(path_name):
             os.makedirs(path_name)
         else:
-            self.tmp_log.append(f"Directory --{path_name}-- exists, not creating.\n")
+            self._logger.info(f"Directory --{path_name}-- exists, not creating.")
 
     def __enter__(self):
         self.start_time = datetime.now()
