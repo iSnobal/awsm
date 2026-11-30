@@ -156,43 +156,34 @@ class AWSM:
         """
         self.do_smrf = self.config["awsm master"]["run_smrf"]
         self.model_type = self.config["awsm master"]["model_type"]
-
-        # options for masking isnobal
         self.mask_isnobal = self.config["awsm master"]["mask_isnobal"]
-
-        # store smrf version if running smrf
         self.smrf_version = smrf.version.__version__
 
         # Time step mass thresholds for iSnobal
-        self.mass_thresh = []
-        self.mass_thresh.append(self.config["grid"]["thresh_normal"])
-        self.mass_thresh.append(self.config["grid"]["thresh_medium"])
-        self.mass_thresh.append(self.config["grid"]["thresh_small"])
+        self.mass_thresh = [
+            self.config["grid"]["thresh_normal"],
+            self.config["grid"]["thresh_medium"],
+            self.config["grid"]["thresh_small"],
+        ]
+        self.active_layer = self.config["grid"]["active_layer"]
 
-        # threads for running iSnobal
+        # Set iSnobal threads and netCDF ouput compression threads
         self.ithreads = self.config["awsm system"]["ithreads"]
-
-        # Number of threads to use for compression of netCDF files
         OutputNetcdf.set_compression_threads(self.ithreads)
 
-        # ipysnobal parameters
         self.ipy_init_type = self.config["files"]["init_type"]
         self.forcing_data_type = self.config.get("ipysnobal", {}).get(
             "forcing_data_type", {}
         )
-        # how often to save output form iSnobal
-        self.output_freq = self.config["awsm system"]["output_frequency"]
+        self.soil_temp = self.config["soil_temp"]["temp"]
 
-        # pysnobal output variables
-        self.pysnobal_output_vars = self.config["awsm system"]["variables"]
-        self.pysnobal_output_vars = [wrd.lower() for wrd in self.pysnobal_output_vars]
-        # snow and emname
+        # iSnobal output
+        self.output_freq = self.config["awsm system"]["output_frequency"]
+        self.pysnobal_output_vars = [
+            variable.lower() for variable in self.config["awsm system"]["variables"]
+        ]
         self.snow_name = self.config["awsm system"]["snow_name"]
         self.em_name = self.config["awsm system"]["em_name"]
-        # iSnobal active layer
-        self.active_layer = self.config["grid"]["active_layer"]
-
-        self.soil_temp = self.config["soil_temp"]["temp"]
 
     def parse_update_with_lidar(self) -> None:
         """
