@@ -1,7 +1,10 @@
 import logging
 import os
 import sys
+from collections.abc import KeysView
 from datetime import datetime
+from types import TracebackType
+from typing import Self
 
 import netCDF4 as nc
 import numpy as np
@@ -26,12 +29,14 @@ class AWSM:
     # Surface roughness in meters when the topo has none
     DEFAULT_SURFACE_ROUGHNESS = 0.005
 
-    def __init__(self, config):
+    def __init__(self, config: str | UserConfig) -> None:
         """
-        Initialize the model, read config file, start and end date, and logging
-        Args:
-            config: string path to the config file or inicheck UserConfig
-                instance
+        Set up a run from the config.
+
+        Parameters
+        ----------
+        config : str or UserConfig
+            Path to the config file or the inicheck config.
         """
         self.read_config(config)
         self.parse_time()
@@ -52,12 +57,25 @@ class AWSM:
             )
 
     @property
-    def awsm_config_sections(self):
+    def awsm_config_sections(self) -> KeysView[str]:
+        """
+        Section names of the AWSM config
+        """
         return MasterConfig(modules="awsm").cfg.keys()
 
-    def read_config(self, config) -> None:
+    def read_config(self, config: str | UserConfig) -> None:
         """
         Read and check the user config file (.ini)
+
+        Parameters
+        ----------
+        config : str or UserConfig
+            Path to the config file or the inicheck config.
+
+        Raises
+        ------
+        TypeError
+            If the config is neither a path nor a UserConfig.
         """
         if isinstance(config, str):
             self.ucfg = get_user_config(config, modules=["smrf", "awsm"])
@@ -78,7 +96,7 @@ class AWSM:
 
         self.config = self.ucfg.cfg
 
-    def parse_time(self):
+    def parse_time(self) -> None:
         """
         Parse the time configuration
         """
@@ -169,7 +187,7 @@ class AWSM:
         ]
         self.active_layer = self.config["grid"]["active_layer"]
 
-        # Set iSnobal threads and netCDF ouput compression threads
+        # Set iSnobal threads and netCDF output compression threads
         self.ithreads = self.config["awsm system"]["ithreads"]
         OutputNetcdf.set_compression_threads(self.ithreads)
 
@@ -231,24 +249,32 @@ class AWSM:
         )
         generate_config(self.ucfg, config_backup_location)
 
-    def run_smrf(self):
+    def run_smrf(self) -> None:
         """
-        Run smrf through the :mod: `awsm.smrf_connector.SMRFConnector`
+        Run SMRF through the
+        :class:`~awsm.interface.smrf_connector.SMRFConnector`
         """
-
         self.smrf_connector.run_smrf()
 
-    def run_ipysnobal(self):
+    def run_ipysnobal(self) -> None:
         """
         Run PySnobal from previously run smrf forcing data
         """
         PySnobal(self).run_ipysnobal()
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
+        """
+        Start timing the run
+        """
         self.start_time = datetime.now()
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         """
         Provide some logging info about when AWSM was closed
         """
@@ -257,15 +283,14 @@ class AWSM:
         self._logger.info("AWSM closed --> %s" % datetime.now())
 
 
-def run_awsm(config):
+def run_awsm(config: str | UserConfig) -> None:
     """
-    Function that runs awsm how it should be operate for full runs.
+    Run SMRF and the snow model as set in the config.
 
-    Args:
-        config: string path to the config file or inicheck UserConfig instance
-        testing: only to be used with unittests, if True will convert SMRF data
-            from to 32-bit then 64-bit to mimic writing the data to a
-            netcdf. This enables a single set of gold files.
+    Parameters
+    ----------
+    config : str or UserConfig
+        Path to the config file or the inicheck config.
     """
     with AWSM(config) as a:
         if a.do_smrf:
