@@ -167,7 +167,7 @@ class PySnobal:
         config["output"] = {
             "frequency": self.awsm.output_freq,
             "location": self.awsm.path_output,
-            "nthreads": self.awsm.ipy_threads,
+            "nthreads": self.awsm.ithreads,
             "output_mode": "data",
             "out_filename": None,
         }
@@ -319,7 +319,7 @@ class PySnobal:
             self.options["constants"],
             self.params,
             first_step=first_step,
-            nthreads=self.awsm.ipy_threads,
+            nthreads=self.awsm.ithreads,
         )
 
         if rt != -1:

@@ -176,7 +176,6 @@ class AWSM:
         OutputNetcdf.set_compression_threads(self.ithreads)
 
         # ipysnobal parameters
-        self.ipy_threads = self.ithreads
         self.ipy_init_type = self.config["files"]["init_type"]
         self.forcing_data_type = self.config.get("ipysnobal", {}).get(
             "forcing_data_type", {}
