@@ -100,16 +100,14 @@ class AWSM:
         """
         Parse the time configuration
         """
-        self.start_date = pd.to_datetime(self.config["time"]["start_date"])
-        self.end_date = pd.to_datetime(self.config["time"]["end_date"])
-        self.time_step = self.config["time"]["time_step"]
         self.tzinfo = pytz.timezone(self.config["time"]["time_zone"])
+        self.start_date = pd.Timestamp(
+            self.config["time"]["start_date"], tz=self.tzinfo
+        )
+        self.end_date = pd.Timestamp(self.config["time"]["end_date"], tz=self.tzinfo)
+        self.time_step = self.config["time"]["time_step"]
 
-        # date to use for finding the water year
-        self.start_date = self.start_date.replace(tzinfo=self.tzinfo)
-        self.end_date = self.end_date.replace(tzinfo=self.tzinfo)
-
-        # find water year hour of start and end date
+        # Water year hour of the start and end date
         self.start_wyhr = int(utils.water_day(self.start_date)[0] * 24)
         self.end_wyhr = int(utils.water_day(self.end_date)[0] * 24)
 
