@@ -2,53 +2,20 @@ import argparse
 import copy
 import os
 import sys
-from pathlib import Path
 
 import pandas as pd
-import pytz
 from inicheck.tools import UserConfig, cast_all_variables, get_user_config
 
+from awsm.framework.config import run_folder, water_year_folder
 from awsm.framework.framework import run_awsm
 from awsm.interface.pysnobal_output import (
     NETCDF_OUT_INIT_TYPE,
 )
 from awsm.interface.pysnobal_zarr import ZarrOutput
-from smrf.utils import utils
 
 DATE_FORMAT = '%Y%m%d'
 DATE_TIME_FORMAT = '%Y-%m-%d %H:%M'
 DAY_HOURS = pd.to_timedelta(23, unit='h')
-
-
-def output_for_date(config: UserConfig, date: pd.Timestamp):
-    """
-    Get absolute folder path for model output of a date
-
-    Parameters
-    ----------
-    config: UserConfig
-        Parsed user config holding path information
-    date : datetime
-        Date to generate path for
-
-    Returns
-    -------
-    str
-        Absolute path to output folder
-    """
-    # Get the water year
-    tzinfo = pytz.timezone(config.cfg['time']['time_zone'])
-    wy = utils.water_day(date.replace(tzinfo=tzinfo))[1]
-
-    # Get base output location
-    paths = config.cfg['paths']
-    return os.path.join(
-        paths['path_dr'],
-        paths['basin'],
-        'wy{}'.format(wy),
-        paths['project_name'],
-        f'run{format(date.strftime(DATE_FORMAT))}',
-    )
 
 
 def set_previous_day_outputs(
@@ -74,14 +41,14 @@ def set_previous_day_outputs(
     """
     if start_date is not None:
         prev_day = start_date - pd.to_timedelta(1, unit="D")
-        previous_output = output_for_date(config, prev_day)
+        previous_output = run_folder(config.cfg, prev_day, prev_day + DAY_HOURS)
 
         # Snow state variables
         awsm_system = config.cfg["awsm system"]
         if awsm_system["output_format"] == ZarrOutput.OUTPUT_FORMAT:
             config.raw_cfg["files"]["init_type"] = ZarrOutput.INIT_TYPE
             config.raw_cfg["files"]["init_file"] = os.path.join(
-                Path(previous_output).parent,
+                water_year_folder(config.cfg, prev_day),
                 awsm_system["zarr_store"],
             )
         else:
@@ -210,7 +177,9 @@ def mod_config(
 
         output_format = config.cfg["awsm system"]["output_format"]
         if output_format != ZarrOutput.OUTPUT_FORMAT:
-            current_day_output = output_for_date(config, start_date)
+            current_day_output = run_folder(
+                config.cfg, start_date, start_date + DAY_HOURS
+            )
             snow_nc = os.path.join(current_day_output, 'snow.nc')
             if os.path.exists(snow_nc):
                 os.remove(snow_nc)

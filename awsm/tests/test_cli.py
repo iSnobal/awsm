@@ -6,15 +6,12 @@ from io import StringIO
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytz
 
 from awsm.cli import (
-    DATE_FORMAT,
     DATE_TIME_FORMAT,
     DAY_HOURS,
     main,
     mod_config,
-    output_for_date,
     parse_arguments,
     run_awsm_daily,
     set_previous_day_outputs,
@@ -22,53 +19,9 @@ from awsm.cli import (
 )
 
 
-class TestOutputForDate(unittest.TestCase):
-    def setUp(self):
-        self.mock_config = MagicMock()
-        self.mock_config.cfg = {
-            "time": {"time_zone": "UTC"},
-            "paths": {
-                "path_dr": "/data/output",
-                "basin": "test_basin",
-                "project_name": "test_project",
-            },
-        }
-
-    @patch('smrf.utils.utils.water_day')
-    def test_output_for_date(self, mock_water_day):
-        test_date = pd.Timestamp("2023-04-15 00:00")
-        mock_water_day.return_value = (197, 2023)
-
-        result = output_for_date(self.mock_config, test_date)
-
-        expected_path = os.path.join(
-            '/data/output',
-            'test_basin',
-            'wy2023',
-            'test_project',
-            f'run{test_date.strftime(DATE_FORMAT)}'
-        )
-        self.assertEqual(result, expected_path)
-        mock_water_day.assert_called_once()
-        # Check that tzinfo is set to UTC
-        called_date = mock_water_day.call_args[0][0]
-        self.assertEqual(called_date.tzinfo, pytz.UTC)
-
-    @patch('smrf.utils.utils.water_day')
-    def test_output_for_date_path_format(self, mock_water_day):
-        test_date = pd.Timestamp("2023-04-15 00:00")
-        mock_water_day.return_value = (94, 2020)
-
-        result = output_for_date(self.mock_config, test_date)
-
-        self.assertTrue(result.endswith('run20230415'))
-        self.assertIn('wy2020', result)
-        self.assertIn('test_basin', result)
-        self.assertIn('test_project', result)
-
 class TestSetPreviousDayOutputs(unittest.TestCase):
-    @patch('awsm.cli.output_for_date')
-    def test_set_previous_day_outputs_sets_paths(self, mock_output_for_date):
+    @patch('awsm.cli.run_folder')
+    def test_set_previous_day_outputs_sets_paths(self, mock_run_folder):
 
         mock_config = MagicMock()
         mock_config.raw_cfg = {
@@ -83,11 +36,13 @@ class TestSetPreviousDayOutputs(unittest.TestCase):
         start_date = pd.Timestamp('2023-04-16 00:00')
         prev_day = start_date - pd.to_timedelta(1, unit='D')
         prev_output_path = '/path/to/previous_output'
-        mock_output_for_date.return_value = prev_output_path
+        mock_run_folder.return_value = prev_output_path
 
         result_config = set_previous_day_outputs(mock_config, start_date)
 
-        mock_output_for_date.assert_called_once_with(mock_config, prev_day)
+        mock_run_folder.assert_called_once_with(
+            mock_config.cfg, prev_day, prev_day + DAY_HOURS
+        )
         self.assertEqual(
             mock_config.raw_cfg['files']['init_file'],
             os.path.join(prev_output_path, 'snow.nc')
@@ -102,10 +57,12 @@ class TestSetPreviousDayOutputs(unittest.TestCase):
         )
         self.assertIs(result_config, mock_config)
 
-    @patch('awsm.cli.output_for_date')
+    @patch('awsm.cli.water_year_folder')
+    @patch('awsm.cli.run_folder')
     def test_set_previous_day_outputs_uses_zarr_store(
         self,
-        mock_output_for_date,
+        mock_run_folder,
+        mock_water_year_folder,
     ):
         mock_config = MagicMock()
         mock_config.raw_cfg = {
@@ -118,11 +75,16 @@ class TestSetPreviousDayOutputs(unittest.TestCase):
                 "zarr_store": "custom.zarr",
             },
         }
-        mock_output_for_date.return_value = "/path/to/previous_output"
+        mock_run_folder.return_value = "/path/to/previous_output"
+        mock_water_year_folder.return_value = "/path/to"
 
         set_previous_day_outputs(
             mock_config,
             pd.Timestamp("2023-04-16 00:00"),
+        )
+
+        mock_water_year_folder.assert_called_once_with(
+            mock_config.cfg, pd.Timestamp("2023-04-15 00:00")
         )
 
         self.assertEqual(
@@ -256,15 +218,15 @@ class TestModConfig(unittest.TestCase):
         )
         mock_previous_outputs.assert_called_once()
 
-    @patch('awsm.cli.output_for_date')
+    @patch('awsm.cli.run_folder')
     @patch('awsm.cli.set_previous_day_outputs')
     @patch('awsm.cli.parse_config')
     def test_mod_config_with_previous_and_threshold(
-        self, mock_parse_config, mock_previous_outputs, mock_output_for_date
+        self, mock_parse_config, mock_previous_outputs, mock_run_folder
     ):
         mock_parse_config.return_value = self.config
         mock_previous_outputs.return_value = self.config
-        mock_output_for_date.return_value = '/path/to/previous'
+        mock_run_folder.return_value = '/path/to/previous'
         start_date = '2023-01-03'
 
         start = pd.Timestamp(f'{start_date} 00:00')
@@ -290,7 +252,7 @@ class TestModConfig(unittest.TestCase):
             end.strftime(DATE_TIME_FORMAT)
         )
         mock_previous_outputs.assert_called_once()
-        mock_output_for_date.assert_called_once()
+        mock_run_folder.assert_called_once_with(self.config.cfg, start, end)
         self.assertEqual(
             config.raw_cfg['grid']['thresh_medium'],
             25
@@ -305,14 +267,14 @@ class TestModConfig(unittest.TestCase):
         )
 
     @patch('awsm.cli.os.remove')
-    @patch('awsm.cli.output_for_date')
+    @patch('awsm.cli.run_folder')
     @patch('awsm.cli.set_previous_day_outputs')
     @patch('awsm.cli.parse_config')
     def test_mod_config_threshold_keeps_zarr_output(
         self,
         mock_parse_config,
         mock_previous_outputs,
-        mock_output_for_date,
+        mock_run_folder,
         mock_remove,
     ):
         self.config.cfg["awsm system"]["output_format"] = "zarr"
@@ -328,7 +290,7 @@ class TestModConfig(unittest.TestCase):
                 medium_threshold=25,
             )
 
-        mock_output_for_date.assert_not_called()
+        mock_run_folder.assert_not_called()
         mock_remove.assert_not_called()
 
 class TestRunAwsmDaily(unittest.TestCase):
