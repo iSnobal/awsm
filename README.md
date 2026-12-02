@@ -53,19 +53,19 @@ awsm -c awsm.ini -sd 2024-12-01 --threshold
 
 ## Help
 ```bash
-usage: awsm [-h] -c CONFIG_FILE [-sd START_DATE] [-np] [-t] [-mt MEDIUM_THRESHOLD]
+usage: awsm [-h] -c CONFIG_FILE [-sd SINGLE_DAY] [-np] [-t] [-mt MEDIUM_THRESHOLD]
 
 Run AWSM with given config file.
 
-optional arguments:
+options:
   -h, --help            show this help message and exit
-  -c CONFIG_FILE, --config_file CONFIG_FILE
+  -c, --config_file CONFIG_FILE
                         Path to .ini config file.
-  -sd START_DATE, --start_date START_DATE
+  -sd, --single_day SINGLE_DAY
                         Overwrite the start date in the .ini and force a single day run. Format: YYYYMMDD or YYYY-MM-DD
   -np, --no_previous    Skip finding a previous snow state and storm day file. Usually used when running the first day.
   -t, --threshold       Run iSnobal with different mass threshold
-  -mt MEDIUM_THRESHOLD, --medium_threshold MEDIUM_THRESHOLD
+  -mt, --medium_threshold MEDIUM_THRESHOLD
                         Set the medium mass threshold. Default: 25
 ```
 

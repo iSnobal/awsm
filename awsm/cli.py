@@ -18,8 +18,8 @@ from awsm.interface.pysnobal_output import (
 )
 from awsm.interface.pysnobal_zarr import ZarrOutput
 
-DATE_TIME_FORMAT = '%Y-%m-%d %H:%M'
-DAY_HOURS = pd.to_timedelta(23, unit='h')
+DATE_TIME_FORMAT = "%Y-%m-%d %H:%M"
+DAY_HOURS = pd.to_timedelta(23, unit="h")
 
 
 def previous_day_overrides(
@@ -123,15 +123,11 @@ def threshold_rerun(
     dict
         Config values by section and item
     """
-    print(
-        f"** Running model with medium mass threshold of: {medium_threshold}"
-    )
+    print(f"** Running model with medium mass threshold of: {medium_threshold}")
 
     output_format = config.cfg["awsm system"]["output_format"]
     if output_format != ZarrOutput.OUTPUT_FORMAT:
-        current_day_output = run_folder(
-            config.cfg, start_date, start_date + DAY_HOURS
-        )
+        current_day_output = run_folder(config.cfg, start_date, start_date + DAY_HOURS)
         for name in ("snow.nc", "em.nc"):
             output_file = os.path.join(current_day_output, name)
             if os.path.exists(output_file):
@@ -156,9 +152,9 @@ def run_awsm_daily(config: UserConfig, no_previous: bool = False) -> None:
         Start the first day without the previous day output
     """
     days = pd.date_range(
-        config.cfg['time']['start_date'],
-        config.cfg['time']['end_date'],
-        freq='D',
+        config.cfg["time"]["start_date"],
+        config.cfg["time"]["end_date"],
+        freq="D",
     )
 
     for index, day in enumerate(days):
@@ -188,38 +184,38 @@ def parse_arguments(args: list[str] | None = None) -> argparse.Namespace:
     """
     args = sys.argv[1:] if args is None else args
 
-    parser = argparse.ArgumentParser(
-        description='Run AWSM with given config file.'
-    )
+    parser = argparse.ArgumentParser(description="Run AWSM with given config file.")
 
     parser.add_argument(
-        '-c', '--config_file',
-        required=True,
-        help='Path to .ini config file.'
+        "-c", "--config_file", required=True, help="Path to .ini config file."
     )
     parser.add_argument(
-        '-sd', '--start_date',
+        "-sd",
+        "--single_day",
         required=False,
         default=None,
-        help='Overwrite the start date in the .ini and force a single day run. '
-             'Format: YYYYMMDD or YYYY-MM-DD'
+        help="Overwrite the start date in the .ini and force a single day run. "
+        "Format: YYYYMMDD or YYYY-MM-DD",
     )
     parser.add_argument(
-        "-np", "--no_previous",
+        "-np",
+        "--no_previous",
         action="store_true",
         help="Skip finding a previous snow state and storm day file. Usually "
-             "used when running the first day."
+        "used when running the first day.",
     )
     parser.add_argument(
-        '-t', '--threshold',
+        "-t",
+        "--threshold",
         action="store_true",
-        help='Run iSnobal with different mass threshold'
+        help="Run iSnobal with different mass threshold",
     )
     parser.add_argument(
-        '-mt', '--medium_threshold',
+        "-mt",
+        "--medium_threshold",
         type=int,
         default=25,
-        help='Set the medium mass threshold. Default: 25'
+        help="Set the medium mass threshold. Default: 25",
     )
 
     return parser.parse_args(args)
@@ -242,5 +238,5 @@ def main() -> None:
     run_awsm_daily(config, args.no_previous)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
