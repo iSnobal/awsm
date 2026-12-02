@@ -4,6 +4,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 
+import pandas as pd
 from inicheck.config import UserConfig
 from inicheck.tools import cast_all_variables, get_user_config
 
@@ -12,6 +13,8 @@ from awsm.framework.config import (
     CORE_CONFIG_MODULES,
     backup_config,
     read_config,
+    run_folder,
+    water_year_folder,
 )
 from awsm.tests.awsm_test_case import AWSMTestCase
 
@@ -56,6 +59,54 @@ class TestBackupConfig(AWSMTestCase):
             )
 
         self.assertEqual(backup.cfg["paths"]["basin"], "rme")
+
+
+class TestRunFolders(unittest.TestCase):
+    """
+    Test the water year and run folder names
+    """
+
+    def setUp(self):
+        self.settings = {
+            "time": {"time_zone": "utc"},
+            "paths": {
+                "path_dr": "/data/output",
+                "basin": "test_basin",
+                "project_name": "test_project",
+                "folder_date_style": "start_end",
+            },
+        }
+        self.wy_folder = os.path.join(
+            "/data/output", "test_basin", "wy2023", "test_project"
+        )
+
+    def test_water_year_folder(self):
+        self.assertEqual(
+            water_year_folder(self.settings, pd.Timestamp("2023-04-15 00:00")),
+            self.wy_folder,
+        )
+
+    def test_run_folder_start_end(self):
+        self.assertEqual(
+            run_folder(
+                self.settings,
+                pd.Timestamp("2023-04-15 00:00"),
+                pd.Timestamp("2023-04-16 23:00"),
+            ),
+            os.path.join(self.wy_folder, "run20230415_20230416"),
+        )
+
+    def test_run_folder_day(self):
+        self.settings["paths"]["folder_date_style"] = "day"
+
+        self.assertEqual(
+            run_folder(
+                self.settings,
+                pd.Timestamp("2023-04-15 00:00"),
+                pd.Timestamp("2023-04-16 23:00"),
+            ),
+            os.path.join(self.wy_folder, "run20230415"),
+        )
 
 
 class TestReadConfigType(unittest.TestCase):

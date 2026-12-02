@@ -14,15 +14,18 @@ from smrf.utils import utils
 
 from awsm.data.init_model import ModelInit
 from awsm.framework import ascii_art
-from awsm.framework.config import backup_config, read_config
+from awsm.framework.config import (
+    backup_config,
+    read_config,
+    run_folder,
+    water_year_folder,
+)
 from awsm.interface.ipysnobal import PySnobal
 from awsm.interface.pysnobal_zarr import ZarrOutput
 from awsm.interface.smrf_connector import SMRFConnector
 
 
 class AWSM:
-    DATE_FOLDER_FORMAT = "%Y%m%d"
-
     def __init__(self, config: str | UserConfig) -> None:
         """
         Initialize the model with the config, dates, folders and logging
@@ -79,18 +82,10 @@ class AWSM:
         """
         Parse the config to get the folder structure
         """
-        self.path_dr = os.path.abspath(self.settings["paths"]["path_dr"])
-
         # setting to output in separate daily folders
         self.daily_folders = self.settings["awsm system"]["daily_folders"]
 
-        water_year = utils.water_day(self.start_date)[1]
-        self.path_wy = os.path.join(
-            self.path_dr,
-            self.settings["paths"]["basin"],
-            f"wy{water_year}",
-            self.settings["paths"]["project_name"],
-        )
+        self.path_wy = water_year_folder(self.settings, self.start_date)
         self.set_path_output()
         self.path_log = os.path.join(self.path_output, "logs")
 
@@ -102,15 +97,7 @@ class AWSM:
         """
         Set the output path from the folder date style
         """
-        start = self.start_date.strftime(self.DATE_FOLDER_FORMAT)
-        folder_date_style = self.settings["paths"]["folder_date_style"]
-        if folder_date_style == "day":
-            self.folder_date_stamp = start
-        else:
-            end = self.end_date.strftime(self.DATE_FOLDER_FORMAT)
-            self.folder_date_stamp = f"{start}_{end}"
-
-        self.path_output = os.path.join(self.path_wy, f"run{self.folder_date_stamp}")
+        self.path_output = run_folder(self.settings, self.start_date, self.end_date)
 
     def create_log(self) -> None:
         """
@@ -118,7 +105,8 @@ class AWSM:
         """
         logfile = None
         if self.settings["awsm system"]["log_to_file"]:
-            logfile = os.path.join(self.path_log, f"log_{self.folder_date_stamp}.out")
+            date_stamp = os.path.basename(self.path_output).removeprefix("run")
+            logfile = os.path.join(self.path_log, f"log_{date_stamp}.out")
 
         self.settings["awsm system"]["log_file"] = logfile
         logger.setup_logging(self.settings["awsm system"], ("awsm", logger.SMRF_LOGGER))

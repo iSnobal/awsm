@@ -99,7 +99,7 @@ class TestLogging(AWSMTestCase):
 
         self.assertTrue(
             os.path.isfile(
-                os.path.join(a.path_log, f"log_{a.folder_date_stamp}.out")
+                os.path.join(a.path_log, "log_19860217_19860217.out")
             )
         )
 
