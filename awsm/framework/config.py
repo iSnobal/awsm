@@ -5,7 +5,7 @@ from datetime import datetime
 import pytz
 from inicheck.config import UserConfig
 from inicheck.output import generate_config, print_config_report
-from inicheck.tools import check_config, get_user_config
+from inicheck.tools import cast_all_variables, check_config, get_user_config
 from smrf.utils import utils
 
 # Model components with a CoreConfig.ini for the user config
@@ -48,6 +48,29 @@ def read_config(config: str | UserConfig) -> UserConfig:
         sys.exit()
 
     return config
+
+
+def apply_overrides(config: UserConfig, overrides: dict) -> UserConfig:
+    """
+    Set values in the user config and apply the recipes and types again
+
+    Parameters
+    ----------
+    config : UserConfig
+        User config to change
+    overrides : dict
+        Values by section and item
+
+    Returns
+    -------
+    UserConfig
+        User config with the overrides applied
+    """
+    for section, items in overrides.items():
+        config.raw_cfg[section].update(items)
+
+    config.apply_recipes()
+    return cast_all_variables(config, config.mcfg)
 
 
 def backup_config(config: UserConfig, folder: str) -> None:

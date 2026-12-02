@@ -4,9 +4,14 @@ import os
 import sys
 
 import pandas as pd
-from inicheck.tools import UserConfig, cast_all_variables, get_user_config
+from inicheck.tools import UserConfig, get_user_config
 
-from awsm.framework.config import run_folder, water_year_folder
+from awsm.framework.config import (
+    CORE_CONFIG_MODULES,
+    apply_overrides,
+    run_folder,
+    water_year_folder,
+)
 from awsm.framework.framework import run_awsm
 from awsm.interface.pysnobal_output import (
     NETCDF_OUT_INIT_TYPE,
@@ -18,75 +23,63 @@ DATE_TIME_FORMAT = '%Y-%m-%d %H:%M'
 DAY_HOURS = pd.to_timedelta(23, unit='h')
 
 
-def set_previous_day_outputs(
+def previous_day_overrides(
     config: UserConfig,
     start_date: pd.Timestamp | None,
-) -> UserConfig:
+) -> dict:
     """
-    Set the snow state and storm days from the previous day output in the
-    config to continue the model run. If "None" is given for the output date,
-    then the variables will be set to that.
+    Get the snow state and storm days from the previous day output to
+    continue the model run. Without a start date, the run starts without
+    them.
 
     Parameters
     ----------
     config : UserConfig
         Parsed user config holding path information
-    start_date : datetime, None
-        Date to generate path for or "None"
+    start_date : pd.Timestamp or None
+        Start of the day to continue, or None to start without the previous
+        day
 
     Returns
     -------
-    UserConfig
-        Updated user config with previous day output paths set
+    dict
+        Config values by section and item
     """
-    if start_date is not None:
-        prev_day = start_date - pd.to_timedelta(1, unit="D")
-        previous_output = run_folder(config.cfg, prev_day, prev_day + DAY_HOURS)
+    if start_date is None:
+        return {
+            "files": {"init_type": None, "init_file": None},
+            "precip": {"storm_days_restart": None},
+        }
 
-        # Snow state variables
-        awsm_system = config.cfg["awsm system"]
-        if awsm_system["output_format"] == ZarrOutput.OUTPUT_FORMAT:
-            config.raw_cfg["files"]["init_type"] = ZarrOutput.INIT_TYPE
-            config.raw_cfg["files"]["init_file"] = os.path.join(
+    prev_day = start_date - pd.to_timedelta(1, unit="D")
+    previous_output = run_folder(config.cfg, prev_day, prev_day + DAY_HOURS)
+
+    # Snow state variables
+    awsm_system = config.cfg["awsm system"]
+    if awsm_system["output_format"] == ZarrOutput.OUTPUT_FORMAT:
+        files = {
+            "init_type": ZarrOutput.INIT_TYPE,
+            "init_file": os.path.join(
                 water_year_folder(config.cfg, prev_day),
                 awsm_system["zarr_store"],
-            )
-        else:
-            config.raw_cfg["files"]["init_type"] = NETCDF_OUT_INIT_TYPE
-            config.raw_cfg["files"]["init_file"] = os.path.join(
-                previous_output, "snow.nc"
-            )
-        # Snowfall days
-        config.raw_cfg["precip"]["storm_days_restart"] = os.path.join(
-            previous_output, "storm_days.nc"
-        )
+            ),
+        }
     else:
-        config.raw_cfg["files"]["init_type"] = None
-        config.raw_cfg["files"]["init_file"] = None
-        config.raw_cfg["precip"]["storm_days_restart"] = None
+        files = {
+            "init_type": NETCDF_OUT_INIT_TYPE,
+            "init_file": os.path.join(previous_output, "snow.nc"),
+        }
 
-    return config
-
-
-def apply_and_cast_variables(config: UserConfig) -> UserConfig:
-    """
-    Apply recipes and cast all variables in the config
-
-    Parameters
-    ----------
-    config : UserConfig
-        Parsed user config to apply recipes and cast variables
-
-    Returns
-    -------
-    UserConfig
-        Updated user config with applied recipes and cast variables
-    """
-    config.apply_recipes()
-    return cast_all_variables(config, config.mcfg)
+    return {
+        "files": files,
+        # Snowfall days
+        "precip": {
+            "storm_days_restart": os.path.join(previous_output, "storm_days.nc")
+        },
+    }
 
 
-def parse_config(config_file) -> UserConfig:
+def parse_config(config_file: str) -> UserConfig:
     """
     Create config instance and parse all values for AWSM and SMRF
 
@@ -100,34 +93,29 @@ def parse_config(config_file) -> UserConfig:
     UserConfig
         Parsed user config (.ini file) to use for the model run
     """
-    config = get_user_config(config_file, modules=['smrf', 'awsm'])
-
-    return apply_and_cast_variables(config)
+    return get_user_config(config_file, modules=CORE_CONFIG_MODULES)
 
 
-def set_single_day(config: UserConfig, start_date: str) \
-    -> tuple[UserConfig, pd.Timestamp]:
+def single_day_overrides(start_date: pd.Timestamp) -> dict:
     """
-    Set the start and end date for a single day run
+    Get the start and end date for a single day run
 
     Parameters
     ----------
-    config : UserConfig
-        Parsed user config holding path information
-    start_date : str
+    start_date : pd.Timestamp
         Day to run
 
     Returns
     -------
-    Tuple of UserConfig and start_date
+    dict
+        Config values by section and item
     """
-    start_date = pd.Timestamp(start_date)
-    end_date = start_date + DAY_HOURS
-
-    config.raw_cfg['time']['start_date'] = start_date.strftime(DATE_TIME_FORMAT)
-    config.raw_cfg['time']['end_date'] = end_date.strftime(DATE_TIME_FORMAT)
-
-    return config, start_date
+    return {
+        "time": {
+            "start_date": start_date.strftime(DATE_TIME_FORMAT),
+            "end_date": (start_date + DAY_HOURS).strftime(DATE_TIME_FORMAT),
+        }
+    }
 
 
 def mod_config(
@@ -159,21 +147,23 @@ def mod_config(
         Updated config to use for the model run
     """
     config = parse_config(config_file)
-    config, start_date = set_single_day(config, start_date)
+    start_date = pd.Timestamp(start_date)
+
+    overrides = single_day_overrides(start_date)
 
     if no_previous:
         # Run without initialization from previous day
-        config = set_previous_day_outputs(config, None)
+        overrides |= previous_day_overrides(config, None)
     else:
-        config = set_previous_day_outputs(config, start_date)
+        overrides |= previous_day_overrides(config, start_date)
 
     if threshold:
-        config.raw_cfg['grid']['thresh_medium'] = medium_threshold
+        overrides["grid"] = {"thresh_medium": medium_threshold}
         print(
             f"** Running model with medium mass threshold of: {medium_threshold}"
         )
         # No need to run SMRF again when changing the mass threshold for iSnobal
-        config.raw_cfg['awsm master']['run_smrf'] = False
+        overrides["awsm master"] = {"run_smrf": False}
 
         output_format = config.cfg["awsm system"]["output_format"]
         if output_format != ZarrOutput.OUTPUT_FORMAT:
@@ -188,7 +178,7 @@ def mod_config(
             if os.path.exists(em_nc):
                 os.remove(em_nc)
 
-    return apply_and_cast_variables(config)
+    return apply_overrides(config, overrides)
 
 
 def run_awsm_daily(config_file: str, no_previous: bool = False):
@@ -216,14 +206,14 @@ def run_awsm_daily(config_file: str, no_previous: bool = False):
     # Daily runs
     while start_day <= end_day:
         new_config = copy.deepcopy(config)
-        new_config, start_day = set_single_day(new_config, start_day)
+        overrides = single_day_overrides(start_day)
 
         if first_day and no_previous:
-            new_config = set_previous_day_outputs(new_config, None)
+            overrides |= previous_day_overrides(new_config, None)
         else:
-            new_config = set_previous_day_outputs(new_config, start_day)
+            overrides |= previous_day_overrides(new_config, start_day)
 
-        new_config = apply_and_cast_variables(new_config)
+        new_config = apply_overrides(new_config, overrides)
 
         # Run awsm for the day
         run_awsm(new_config)

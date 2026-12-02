@@ -11,6 +11,7 @@ from inicheck.tools import cast_all_variables, get_user_config
 from awsm.framework.config import (
     BACKUP_FILE,
     CORE_CONFIG_MODULES,
+    apply_overrides,
     backup_config,
     read_config,
     run_folder,
@@ -43,6 +44,36 @@ class TestReadConfig(AWSMTestCase):
 
         with redirect_stdout(StringIO()), self.assertRaises(SystemExit):
             read_config(config)
+
+
+class TestApplyOverrides(AWSMTestCase):
+    """
+    Test setting values in the user config
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.config = apply_overrides(
+            self.base_config,
+            {
+                "grid": {"thresh_medium": "25"},
+                "precip": {"storm_days_restart": None},
+            },
+        )
+
+    def test_cast_value(self):
+        self.assertEqual(self.config.cfg["grid"]["thresh_medium"], 25)
+
+    def test_none_value(self):
+        self.assertIsNone(self.config.cfg["precip"]["storm_days_restart"])
+
+    def test_keeps_user_values(self):
+        self.assertEqual(self.config.cfg["grid"]["thresh_normal"], 60)
+
+    def test_keeps_recipe_defaults(self):
+        self.assertEqual(
+            self.config.cfg["awsm system"]["output_format"], "netcdf"
+        )
 
 
 class TestBackupConfig(AWSMTestCase):
