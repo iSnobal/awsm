@@ -73,7 +73,12 @@ class TestSetPreviousDayOutputs(unittest.TestCase):
         mock_config = MagicMock()
         mock_config.raw_cfg = {
             'files': {},
-            'precip': {}
+            'precip': {},
+        }
+        mock_config.cfg = {
+            'awsm system': {
+                'output_format': 'netcdf',
+            },
         }
         start_date = pd.Timestamp('2023-04-16 00:00')
         prev_day = start_date - pd.to_timedelta(1, unit='D')
@@ -88,10 +93,46 @@ class TestSetPreviousDayOutputs(unittest.TestCase):
             os.path.join(prev_output_path, 'snow.nc')
         )
         self.assertEqual(
+            mock_config.raw_cfg['files']['init_type'],
+            'netcdf_out',
+        )
+        self.assertEqual(
             mock_config.raw_cfg['precip']['storm_days_restart'],
             os.path.join(prev_output_path, 'storm_days.nc')
         )
         self.assertIs(result_config, mock_config)
+
+    @patch('awsm.cli.output_for_date')
+    def test_set_previous_day_outputs_uses_zarr_store(
+        self,
+        mock_output_for_date,
+    ):
+        mock_config = MagicMock()
+        mock_config.raw_cfg = {
+            "files": {},
+            "precip": {},
+        }
+        mock_config.cfg = {
+            "awsm system": {
+                "output_format": "zarr",
+                "zarr_store": "custom.zarr",
+            },
+        }
+        mock_output_for_date.return_value = "/path/to/previous_output"
+
+        set_previous_day_outputs(
+            mock_config,
+            pd.Timestamp("2023-04-16 00:00"),
+        )
+
+        self.assertEqual(
+            mock_config.raw_cfg["files"]["init_type"],
+            "zarr_out",
+        )
+        self.assertEqual(
+            mock_config.raw_cfg["files"]["init_file"],
+            os.path.join("/path/to", "custom.zarr"),
+        )
 
 class TestSetSingleDay(unittest.TestCase):
     def setUp(self):
@@ -135,7 +176,10 @@ class TestModConfig(unittest.TestCase):
             "grid": {},
             "awsm master": {},
         }
-        self.config = MagicMock(raw_cfg=config)
+        self.config = MagicMock(
+            raw_cfg=config,
+            cfg={"awsm system": {"output_format": "netcdf"}},
+        )
 
         # Configure mocks
         self.mock_apply_and_cast = mock_apply_and_cast
@@ -259,6 +303,33 @@ class TestModConfig(unittest.TestCase):
             "Running model with medium mass threshold of: 25"
             in stdout.getvalue()
         )
+
+    @patch('awsm.cli.os.remove')
+    @patch('awsm.cli.output_for_date')
+    @patch('awsm.cli.set_previous_day_outputs')
+    @patch('awsm.cli.parse_config')
+    def test_mod_config_threshold_keeps_zarr_output(
+        self,
+        mock_parse_config,
+        mock_previous_outputs,
+        mock_output_for_date,
+        mock_remove,
+    ):
+        self.config.cfg["awsm system"]["output_format"] = "zarr"
+        mock_parse_config.return_value = self.config
+        mock_previous_outputs.return_value = self.config
+
+        with redirect_stdout(StringIO()):
+            mod_config(
+                "/path/to/config.ini",
+                "2023-01-03",
+                no_previous=False,
+                threshold=True,
+                medium_threshold=25,
+            )
+
+        mock_output_for_date.assert_not_called()
+        mock_remove.assert_not_called()
 
 class TestRunAwsmDaily(unittest.TestCase):
     @patch('awsm.cli.apply_and_cast_variables')

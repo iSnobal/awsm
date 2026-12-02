@@ -18,6 +18,7 @@ from smrf.utils import utils
 from awsm.data.init_model import ModelInit
 from awsm.framework import ascii_art
 from awsm.interface.ipysnobal import PySnobal
+from awsm.interface.pysnobal_zarr import ZarrOutput
 from awsm.interface.smrf_connector import SMRFConnector
 
 
@@ -197,15 +198,20 @@ class AWSM:
         # how often to save output form iSnobal
         self.output_freq = self.config["awsm system"]["output_frequency"]
 
+        self.output_format = self.config["awsm system"]["output_format"]
+        if self.output_format == ZarrOutput.OUTPUT_FORMAT:
+            self.zarr_store = self.config["awsm system"]["zarr_store"]
+        else:
+            # Default NetCDF
+            self.snow_name = self.config["awsm system"]["snow_name"]
+            self.em_name = self.config["awsm system"]["em_name"]
+
         # pysnobal output variables
         self.pysnobal_output_vars = self.config["awsm system"]["variables"]
         self.pysnobal_output_vars = [wrd.lower() for wrd in self.pysnobal_output_vars]
-        # snow and emname
-        self.snow_name = self.config["awsm system"]["snow_name"]
-        self.em_name = self.config["awsm system"]["em_name"]
-        # iSnobal active layer
-        self.active_layer = self.config["grid"]["active_layer"]
 
+        # iSnobal physics parameters
+        self.active_layer = self.config["grid"]["active_layer"]
         self.soil_temp = self.config["soil_temp"]["temp"]
 
     def parse_update_with_lidar(self) -> None:

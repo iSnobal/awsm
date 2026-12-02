@@ -8,6 +8,14 @@ import numpy as np
 from smrf.output.output_netcdf import OutputNetcdf
 from smrf.utils.spatialnc import add_proj, add_proj_from_file
 
+from awsm.interface.pysnobal_output import (
+    EM_VARIABLES,
+    SNOW_VARIABLES,
+    X_ATTRIBUTES,
+    Y_ATTRIBUTES,
+)
+from awsm.interface.pysnobal_zarr import ZarrOutput
+
 C_TO_K = 273.16
 FREEZE = C_TO_K
 
@@ -69,13 +77,10 @@ def create_netCDF(
     time.time_zone = str(myawsm.tzinfo).lower()
     time.calendar = "standard"
 
-    y.units = "meters"
-    y.description = "UTM, north south"
-    y.long_name = "y coordinate"
-
-    x.units = "meters"
-    x.description = "UTM, east west"
-    x.long_name = "x coordinate"
+    for name, value in X_ATTRIBUTES.items():
+        setattr(x, name, value)
+    for name, value in Y_ATTRIBUTES.items():
+        setattr(y, name, value)
 
     netcdf_file.variables["x"][:] = init["x"]
     netcdf_file.variables["y"][:] = init["y"]
@@ -112,7 +117,8 @@ def create_variables(netcdf_file: nc.Dataset, variables: dict, myawsm):
 
 def output_files(options, init, start_date, myawsm):
     """
-    Create the snow and em output netCDF file
+    Create the PySnobal output, either the snow and em netCDF files or
+    the Zarr repository
 
     Args:
         options:     dictionary of Snobal options
@@ -121,44 +127,22 @@ def output_files(options, init, start_date, myawsm):
         myawsm:      awsm class
 
     """
+    if myawsm.output_format == ZarrOutput.OUTPUT_FORMAT:
+        zarr_output = ZarrOutput(
+            init,
+            start_date,
+            myawsm,
+        ).create()
+        options["output"]["zarr"] = zarr_output
+        return
+
     # ------------------------------------------------------------------------
     # EM netCDF
     em_variables = {
-        "name": [
-            "net_rad",
-            "sensible_heat",
-            "latent_heat",
-            "snow_soil",
-            "precip_advected",
-            "sum_EB",
-            "evaporation",
-            "snowmelt",
-            "SWI",
-            "cold_content",
-        ],
-        "units": [
-            "W m-2",
-            "W m-2",
-            "W m-2",
-            "W m-2",
-            "W m-2",
-            "W m-2",
-            "kg m-2",
-            "kg m-2",
-            "kg or mm m-2",
-            "J m-2",
-        ],
+        "name": list(EM_VARIABLES),
+        "units": [spec.units for spec in EM_VARIABLES.values()],
         "description": [
-            "Average net all-wave radiation",
-            "Average sensible heat transfer",
-            "Average latent heat exchange",
-            "Average snow/soil heat exchange",
-            "Average advected heat from precipitation",
-            "Average sum of EB terms for snowcover",
-            "Total evaporation",
-            "Total snowmelt",
-            "Total runoff",
-            "Snowcover cold content",
+            spec.description for spec in EM_VARIABLES.values()
         ],
     }
 
@@ -174,38 +158,10 @@ def output_files(options, init, start_date, myawsm):
     # SNOW netCDF
 
     snow_variables = {
-        "name": [
-            "thickness",
-            "snow_density",
-            "specific_mass",
-            "liquid_water",
-            "temp_surf",
-            "temp_lower",
-            "temp_snowcover",
-            "thickness_lower",
-            "water_saturation",
-        ],
-        "units": [
-            "m",
-            "kg m-3",
-            "kg m-2",
-            "kg m-2",
-            "C",
-            "C",
-            "C",
-            "m",
-            "percent",
-        ],
+        "name": list(SNOW_VARIABLES),
+        "units": [spec.units for spec in SNOW_VARIABLES.values()],
         "description": [
-            "Predicted thickness of the snowcover",
-            "Predicted average snow density",
-            "Predicted specific mass of the snowcover",
-            "Predicted mass of liquid water in the snowcover",
-            "Predicted temperature of the surface layer",
-            "Predicted temperature of the lower layer",
-            "Predicted temperature of the snowcover",
-            "Predicted thickness of the lower layer",
-            "Predicted percentage of liquid water saturation of the snowcover",
+            spec.description for spec in SNOW_VARIABLES.values()
         ],
     }
 
@@ -229,44 +185,23 @@ def output_timestep(s, tstep, options, output_vars):
 
     """
 
-    em_out = {
-        "net_rad": "R_n_bar",
-        "sensible_heat": "H_bar",
-        "latent_heat": "L_v_E_bar",
-        "snow_soil": "G_bar",
-        "precip_advected": "M_bar",
-        "sum_EB": "delta_Q_bar",
-        "evaporation": "E_s_sum",
-        "snowmelt": "melt_sum",
-        "SWI": "ro_pred_sum",
-        "cold_content": "cc_s",
+    em = {
+        name: copy(s[spec.model_name])
+        for name, spec in EM_VARIABLES.items()
     }
-    snow_out = {
-        "thickness": "z_s",
-        "snow_density": "rho",
-        "specific_mass": "m_s",
-        "liquid_water": "h2o",
-        "temp_surf": "T_s_0",
-        "temp_lower": "T_s_l",
-        "temp_snowcover": "T_s",
-        "thickness_lower": "z_s_l",
-        "water_saturation": "h2o_sat",
+    snow = {
+        name: copy(s[spec.model_name])
+        for name, spec in SNOW_VARIABLES.items()
     }
-
-    em = {}
-    snow = {}
-
-    # Gather all the data together
-    for key, value in em_out.items():
-        em[key] = copy(s[value])
-
-    for key, value in snow_out.items():
-        snow[key] = copy(s[value])
 
     # convert from K to C
     snow["temp_snowcover"] -= FREEZE
     snow["temp_surf"] -= FREEZE
     snow["temp_lower"] -= FREEZE
+
+    if "zarr" in options["output"]:
+        options["output"]["zarr"].append(snow, em, tstep)
+        return
 
     times = options["output"]["snow"].variables["time"]
     # offset to match same convention as iSnobal
@@ -287,9 +222,9 @@ def output_timestep(s, tstep, options, output_vars):
     options["output"]["em"].variables["time"][index] = t
 
     # insert the data
-    for key in em_out:
+    for key in EM_VARIABLES:
         if key.lower() in output_vars:
             options["output"]["em"].variables[key][index, :] = em[key]
-    for key in snow_out:
+    for key in SNOW_VARIABLES:
         if key.lower() in output_vars:
             options["output"]["snow"].variables[key][index, :] = snow[key]
