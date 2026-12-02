@@ -139,7 +139,7 @@ def parse_config(config_file) -> UserConfig:
 
 
 def set_single_day(config: UserConfig, start_date: str) \
-    -> Tuple[UserConfig, pd.Timestamp]:
+    -> tuple[UserConfig, pd.Timestamp]:
     """
     Set the start and end date for a single day run
 
