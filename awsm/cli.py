@@ -78,24 +78,33 @@ def previous_day_overrides(
     }
 
 
-def single_day_overrides(start_date: pd.Timestamp) -> dict:
+def single_day_overrides(
+    start_date: pd.Timestamp,
+    end_date: pd.Timestamp | None = None,
+) -> dict:
     """
     Get the start and end date for a single day run
 
     Parameters
     ----------
     start_date : pd.Timestamp
-        Day to run
+        Start of the day to run
+    end_date : pd.Timestamp, optional
+        End of the run when wanting to run less than one full day. Default: end of the day
 
     Returns
     -------
     dict
         Config values by section and item
     """
+    day_end = start_date + DAY_HOURS
+    if end_date is not None:
+        day_end = min(day_end, end_date)
+
     return {
         "time": {
             "start_date": start_date.strftime(DATE_TIME_FORMAT),
-            "end_date": (start_date + DAY_HOURS).strftime(DATE_TIME_FORMAT),
+            "end_date": day_end.strftime(DATE_TIME_FORMAT),
         }
     }
 
@@ -151,16 +160,13 @@ def run_awsm_daily(config: UserConfig, no_previous: bool = False) -> None:
     no_previous : bool
         Start the first day without the previous day output
     """
-    days = pd.date_range(
-        config.cfg["time"]["start_date"],
-        config.cfg["time"]["end_date"],
-        freq="D",
-    )
+    end_date = config.cfg["time"]["end_date"]
+    days = pd.date_range(config.cfg["time"]["start_date"], end_date, freq="D")
 
     for index, day in enumerate(days):
         new_config = copy.deepcopy(config)
         previous_day = None if no_previous and index == 0 else day
-        overrides = single_day_overrides(day) | previous_day_overrides(
+        overrides = single_day_overrides(day, end_date) | previous_day_overrides(
             new_config, previous_day
         )
 
@@ -226,8 +232,8 @@ def main() -> None:
     config = get_user_config(args.config_file, modules=CORE_CONFIG_MODULES)
 
     # Run a single day only when given a start date via parameters
-    if args.start_date is not None:
-        start_date = pd.Timestamp(args.start_date)
+    if args.single_day is not None:
+        start_date = pd.Timestamp(args.single_day)
         overrides = single_day_overrides(start_date)
 
         if args.threshold:

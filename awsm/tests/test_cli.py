@@ -22,7 +22,7 @@ CONFIG_FILE = "/path/to/config.ini"
 START_DATE = "2023-01-03"
 DEFAULT_ARGUMENTS = {
     "config_file": CONFIG_FILE,
-    "start_date": None,
+    "single_day": None,
     "no_previous": False,
     "threshold": False,
     "medium_threshold": 25,
@@ -40,14 +40,14 @@ class TestParseArguments(unittest.TestCase):
             DEFAULT_ARGUMENTS,
         )
 
-    def test_start_date(self):
+    def test_single_day(self):
         self.assertEqual(
             vars(
                 parse_arguments(
-                    ["--config_file", CONFIG_FILE, "--start_date", START_DATE]
+                    ["--config_file", CONFIG_FILE, "--single_day", START_DATE]
                 )
             ),
-            {**DEFAULT_ARGUMENTS, "start_date": START_DATE},
+            {**DEFAULT_ARGUMENTS, "single_day": START_DATE},
         )
 
     def test_no_previous(self):
@@ -231,11 +231,12 @@ class TestRunAwsmDaily(unittest.TestCase):
 
     def setUp(self):
         self.days = list(pd.date_range("2023-01-01", periods=4, freq="D"))
+        self.end_date = self.days[-1] + DAY_HOURS
         self.config = MagicMock(
             cfg={
                 "time": {
                     "start_date": self.days[0],
-                    "end_date": self.days[-1] + DAY_HOURS,
+                    "end_date": self.end_date,
                 },
             }
         )
@@ -252,7 +253,20 @@ class TestRunAwsmDaily(unittest.TestCase):
         )
         self.assertEqual(
             [call.args[1] for call in mock_apply_overrides.call_args_list],
-            [single_day_overrides(day) for day in self.days],
+            [single_day_overrides(day, self.end_date) for day in self.days],
+        )
+
+    def test_partial_last_day(
+        self, _mock_previous_overrides, mock_apply_overrides, _mock_run_awsm
+    ):
+        end_date = self.days[-1] + pd.Timedelta(hours=12)
+        self.config.cfg["time"]["end_date"] = end_date
+
+        run_awsm_daily(self.config)
+
+        self.assertEqual(
+            mock_apply_overrides.call_args_list[-1].args[1],
+            single_day_overrides(self.days[-1], end_date),
         )
 
     def test_no_previous(
@@ -280,6 +294,19 @@ class TestSingleDayOverrides(unittest.TestCase):
                 "time": {
                     "start_date": "2022-12-01 05:00",
                     "end_date": "2022-12-02 04:00",
+                }
+            },
+        )
+
+    def test_end_date_within_day(self):
+        self.assertEqual(
+            single_day_overrides(
+                pd.Timestamp("2022-12-01 05:00"), pd.Timestamp("2022-12-01 12:00")
+            ),
+            {
+                "time": {
+                    "start_date": "2022-12-01 05:00",
+                    "end_date": "2022-12-01 12:00",
                 }
             },
         )
