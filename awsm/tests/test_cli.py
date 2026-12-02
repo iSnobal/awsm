@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -9,12 +10,13 @@ import pandas as pd
 from awsm.cli import (
     DAY_HOURS,
     main,
-    mod_config,
     parse_arguments,
     previous_day_overrides,
     run_awsm_daily,
     single_day_overrides,
+    threshold_rerun,
 )
+from awsm.framework.config import CORE_CONFIG_MODULES
 
 CONFIG_FILE = "/path/to/config.ini"
 START_DATE = "2023-01-03"
@@ -76,133 +78,144 @@ class TestParseArguments(unittest.TestCase):
 
 
 @patch("awsm.cli.run_awsm_daily")
-@patch("awsm.cli.run_awsm")
-@patch("awsm.cli.mod_config")
+@patch("awsm.cli.apply_overrides")
+@patch("awsm.cli.get_user_config")
 class TestMain(unittest.TestCase):
     """
-    Test choosing between a single day and a daily run
+    Test running the date range of the config or a single day
     """
 
-    def test_daily_runs(self, mock_mod_config, mock_run_awsm, mock_run_awsm_daily):
-        with patch("sys.argv", ["awsm", "-c", CONFIG_FILE]):
+    def main(self, *arguments: str) -> None:
+        """
+        Run main with the given command line arguments
+        """
+        with patch("sys.argv", ["awsm", "-c", CONFIG_FILE, *arguments]):
             main()
 
-        mock_run_awsm_daily.assert_called_once_with(CONFIG_FILE, False)
-        mock_mod_config.assert_not_called()
-        mock_run_awsm.assert_not_called()
+    def test_daily_runs(
+        self, mock_get_user_config, mock_apply_overrides, mock_run_awsm_daily
+    ):
+        self.main()
 
-    def test_single_day(self, mock_mod_config, mock_run_awsm, mock_run_awsm_daily):
-        with patch("sys.argv", ["awsm", "-c", CONFIG_FILE, "-sd", START_DATE]):
-            main()
-
-        mock_mod_config.assert_called_once_with(
-            CONFIG_FILE, START_DATE, False, False, 25
+        mock_get_user_config.assert_called_once_with(
+            CONFIG_FILE, modules=CORE_CONFIG_MODULES
         )
-        mock_run_awsm.assert_called_once_with(mock_mod_config.return_value)
-        mock_run_awsm_daily.assert_not_called()
+        mock_apply_overrides.assert_not_called()
+        mock_run_awsm_daily.assert_called_once_with(
+            mock_get_user_config.return_value, False
+        )
+
+    def test_no_previous(
+        self, mock_get_user_config, _mock_apply_overrides, mock_run_awsm_daily
+    ):
+        self.main("-np")
+
+        mock_run_awsm_daily.assert_called_once_with(
+            mock_get_user_config.return_value, True
+        )
+
+    def test_single_day(
+        self, mock_get_user_config, mock_apply_overrides, mock_run_awsm_daily
+    ):
+        self.main("-sd", START_DATE)
+
+        mock_apply_overrides.assert_called_once_with(
+            mock_get_user_config.return_value,
+            single_day_overrides(pd.Timestamp(START_DATE)),
+        )
+        mock_run_awsm_daily.assert_called_once_with(
+            mock_apply_overrides.return_value, False
+        )
+
+    @patch("awsm.cli.threshold_rerun", return_value={"grid": {"thresh_medium": 20}})
+    def test_single_day_threshold(
+        self,
+        mock_threshold_rerun,
+        mock_get_user_config,
+        mock_apply_overrides,
+        _mock_run_awsm_daily,
+    ):
+        self.main("-sd", START_DATE, "-t", "-mt", "20")
+
+        mock_threshold_rerun.assert_called_once_with(
+            mock_get_user_config.return_value, pd.Timestamp(START_DATE), 20
+        )
+        mock_apply_overrides.assert_called_once_with(
+            mock_get_user_config.return_value,
+            {
+                **single_day_overrides(pd.Timestamp(START_DATE)),
+                **mock_threshold_rerun.return_value,
+            },
+        )
+
+    @patch("awsm.cli.threshold_rerun")
+    def test_threshold_without_start_date(
+        self,
+        mock_threshold_rerun,
+        mock_get_user_config,
+        mock_apply_overrides,
+        mock_run_awsm_daily,
+    ):
+        self.main("-t")
+
+        mock_threshold_rerun.assert_not_called()
+        mock_apply_overrides.assert_not_called()
+        mock_run_awsm_daily.assert_called_once_with(
+            mock_get_user_config.return_value, False
+        )
 
 
-@patch("awsm.cli.apply_overrides")
-@patch("awsm.cli.previous_day_overrides")
-@patch("awsm.cli.parse_config")
-class TestModConfig(unittest.TestCase):
+class TestThresholdRerun(unittest.TestCase):
     """
-    Test the config for a single day run
+    Test preparing the re-run of a day with a different mass threshold
     """
 
     def setUp(self):
         self.config = MagicMock(cfg={"awsm system": {"output_format": "netcdf"}})
         self.start = pd.Timestamp(f"{START_DATE} 00:00")
         self.end = pd.Timestamp(f"{START_DATE} 23:00")
-        self.time_overrides = single_day_overrides(self.start)
-        self.previous_overrides = {"files": {"init_file": "snow.nc"}}
 
-    def mod_config(
-        self,
-        mock_parse_config: MagicMock,
-        mock_previous_overrides: MagicMock,
-        no_previous: bool = False,
-        threshold: bool = False,
-    ) -> tuple[MagicMock, str]:
+    def threshold_rerun(self) -> tuple[dict, str]:
         """
-        Run mod_config with the mocked config and previous day overrides
-        and return the config with the printed output
+        Run threshold_rerun and return the overrides with the printed output
         """
-        mock_parse_config.return_value = self.config
-        mock_previous_overrides.return_value = self.previous_overrides
-
         with redirect_stdout(StringIO()) as stdout:
-            config = mod_config(
-                CONFIG_FILE,
-                START_DATE,
-                no_previous=no_previous,
-                threshold=threshold,
-                medium_threshold=25,
-            )
+            overrides = threshold_rerun(self.config, self.start, 25)
 
-        return config, stdout.getvalue()
+        return overrides, stdout.getvalue()
 
-    def test_previous(
-        self, mock_parse_config, mock_previous_overrides, mock_apply_overrides
-    ):
-        config, _ = self.mod_config(mock_parse_config, mock_previous_overrides)
+    def test_overrides(self):
+        with patch("awsm.cli.run_folder", return_value="/path/to/run"):
+            overrides, stdout = self.threshold_rerun()
 
-        mock_parse_config.assert_called_once_with(CONFIG_FILE)
-        mock_previous_overrides.assert_called_once_with(self.config, self.start)
-        mock_apply_overrides.assert_called_once_with(
-            self.config, {**self.time_overrides, **self.previous_overrides}
-        )
-        self.assertIs(config, mock_apply_overrides.return_value)
-
-    def test_no_previous(
-        self, mock_parse_config, mock_previous_overrides, mock_apply_overrides
-    ):
-        self.mod_config(mock_parse_config, mock_previous_overrides, no_previous=True)
-
-        mock_previous_overrides.assert_called_once_with(self.config, None)
-        mock_apply_overrides.assert_called_once_with(
-            self.config, {**self.time_overrides, **self.previous_overrides}
-        )
-
-    @patch("awsm.cli.run_folder")
-    def test_threshold(
-        self,
-        mock_run_folder,
-        mock_parse_config,
-        mock_previous_overrides,
-        mock_apply_overrides,
-    ):
-        _, stdout = self.mod_config(
-            mock_parse_config, mock_previous_overrides, threshold=True
-        )
-
-        mock_run_folder.assert_called_once_with(
-            self.config.cfg, self.start, self.end
-        )
-        mock_apply_overrides.assert_called_once_with(
-            self.config,
+        self.assertEqual(
+            overrides,
             {
-                **self.time_overrides,
-                **self.previous_overrides,
                 "grid": {"thresh_medium": 25},
                 "awsm master": {"run_smrf": False},
             },
         )
         self.assertIn("Running model with medium mass threshold of: 25", stdout)
 
+    def test_removes_netcdf_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("snow.nc", "em.nc"):
+                open(os.path.join(folder, name), "w").close()
+
+            with patch("awsm.cli.run_folder", return_value=folder) as mock_run_folder:
+                self.threshold_rerun()
+
+            mock_run_folder.assert_called_once_with(
+                self.config.cfg, self.start, self.end
+            )
+            self.assertEqual(os.listdir(folder), [])
+
     @patch("awsm.cli.os.remove")
     @patch("awsm.cli.run_folder")
-    def test_threshold_keeps_zarr_output(
-        self,
-        mock_run_folder,
-        mock_remove,
-        mock_parse_config,
-        mock_previous_overrides,
-        _mock_apply_overrides,
-    ):
+    def test_keeps_zarr_output(self, mock_run_folder, mock_remove):
         self.config.cfg["awsm system"]["output_format"] = "zarr"
 
-        self.mod_config(mock_parse_config, mock_previous_overrides, threshold=True)
+        self.threshold_rerun()
 
         mock_run_folder.assert_not_called()
         mock_remove.assert_not_called()
@@ -211,7 +224,6 @@ class TestModConfig(unittest.TestCase):
 @patch("awsm.cli.run_awsm")
 @patch("awsm.cli.apply_overrides")
 @patch("awsm.cli.previous_day_overrides", return_value={})
-@patch("awsm.cli.parse_config")
 class TestRunAwsmDaily(unittest.TestCase):
     """
     Test the daily runs over the date range of the config
@@ -229,15 +241,9 @@ class TestRunAwsmDaily(unittest.TestCase):
         )
 
     def test_days(
-        self,
-        mock_parse_config,
-        mock_previous_overrides,
-        mock_apply_overrides,
-        mock_run_awsm,
+        self, mock_previous_overrides, mock_apply_overrides, mock_run_awsm
     ):
-        mock_parse_config.return_value = self.config
-
-        run_awsm_daily(CONFIG_FILE)
+        run_awsm_daily(self.config)
 
         self.assertEqual(mock_run_awsm.call_count, len(self.days))
         self.assertEqual(
@@ -250,15 +256,9 @@ class TestRunAwsmDaily(unittest.TestCase):
         )
 
     def test_no_previous(
-        self,
-        mock_parse_config,
-        mock_previous_overrides,
-        _mock_apply_overrides,
-        mock_run_awsm,
+        self, mock_previous_overrides, _mock_apply_overrides, mock_run_awsm
     ):
-        mock_parse_config.return_value = self.config
-
-        run_awsm_daily(CONFIG_FILE, True)
+        run_awsm_daily(self.config, True)
 
         self.assertEqual(mock_run_awsm.call_count, len(self.days))
         # Only the first day starts without the previous day

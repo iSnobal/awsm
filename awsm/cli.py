@@ -18,7 +18,6 @@ from awsm.interface.pysnobal_output import (
 )
 from awsm.interface.pysnobal_zarr import ZarrOutput
 
-DATE_FORMAT = '%Y%m%d'
 DATE_TIME_FORMAT = '%Y-%m-%d %H:%M'
 DAY_HOURS = pd.to_timedelta(23, unit='h')
 
@@ -51,7 +50,7 @@ def previous_day_overrides(
             "precip": {"storm_days_restart": None},
         }
 
-    prev_day = start_date - pd.to_timedelta(1, unit="D")
+    prev_day = start_date - pd.Timedelta(days=1)
     previous_output = run_folder(config.cfg, prev_day, prev_day + DAY_HOURS)
 
     # Snow state variables
@@ -79,23 +78,6 @@ def previous_day_overrides(
     }
 
 
-def parse_config(config_file: str) -> UserConfig:
-    """
-    Create config instance and parse all values for AWSM and SMRF
-
-    Parameters
-    ----------
-    config_file : str
-        Full path to .ini file
-
-    Returns
-    -------
-    UserConfig
-        Parsed user config (.ini file) to use for the model run
-    """
-    return get_user_config(config_file, modules=CORE_CONFIG_MODULES)
-
-
 def single_day_overrides(start_date: pd.Timestamp) -> dict:
     """
     Get the start and end date for a single day run
@@ -118,111 +100,92 @@ def single_day_overrides(start_date: pd.Timestamp) -> dict:
     }
 
 
-def mod_config(
-    config_file: str,
-    start_date: str,
-    no_previous: bool,
-    threshold: bool,
+def threshold_rerun(
+    config: UserConfig,
+    start_date: pd.Timestamp,
     medium_threshold: int,
-) -> UserConfig:
+) -> dict:
     """
-    Modify the configuration file to run for a single day
+    Prepare a re-run of iSnobal for a day with a different medium mass
+    threshold. The re-run overwrites the model output of that day.
 
     Parameters
     ----------
-    config_file : str
-        Full path to .ini file
-    start_date : str
-        Day to run
-    no_previous : bool
-        Should the previous day be used to initialize the model
-    threshold : bool
-        Run model with different mass threshold
+    config : UserConfig
+        Parsed user config holding path information
+    start_date : pd.Timestamp
+        Day to re-run
     medium_threshold : int
         Medium mass threshold value
 
     Returns
     -------
-    UserConfig
-        Updated config to use for the model run
+    dict
+        Config values by section and item
     """
-    config = parse_config(config_file)
-    start_date = pd.Timestamp(start_date)
+    print(
+        f"** Running model with medium mass threshold of: {medium_threshold}"
+    )
 
-    overrides = single_day_overrides(start_date)
-
-    if no_previous:
-        # Run without initialization from previous day
-        overrides |= previous_day_overrides(config, None)
-    else:
-        overrides |= previous_day_overrides(config, start_date)
-
-    if threshold:
-        overrides["grid"] = {"thresh_medium": medium_threshold}
-        print(
-            f"** Running model with medium mass threshold of: {medium_threshold}"
+    output_format = config.cfg["awsm system"]["output_format"]
+    if output_format != ZarrOutput.OUTPUT_FORMAT:
+        current_day_output = run_folder(
+            config.cfg, start_date, start_date + DAY_HOURS
         )
+        for name in ("snow.nc", "em.nc"):
+            output_file = os.path.join(current_day_output, name)
+            if os.path.exists(output_file):
+                os.remove(output_file)
+
+    return {
+        "grid": {"thresh_medium": medium_threshold},
         # No need to run SMRF again when changing the mass threshold for iSnobal
-        overrides["awsm master"] = {"run_smrf": False}
-
-        output_format = config.cfg["awsm system"]["output_format"]
-        if output_format != ZarrOutput.OUTPUT_FORMAT:
-            current_day_output = run_folder(
-                config.cfg, start_date, start_date + DAY_HOURS
-            )
-            snow_nc = os.path.join(current_day_output, 'snow.nc')
-            if os.path.exists(snow_nc):
-                os.remove(snow_nc)
-
-            em_nc = os.path.join(current_day_output, 'em.nc')
-            if os.path.exists(em_nc):
-                os.remove(em_nc)
-
-    return apply_overrides(config, overrides)
+        "awsm master": {"run_smrf": False},
+    }
 
 
-def run_awsm_daily(config_file: str, no_previous: bool = False):
+def run_awsm_daily(config: UserConfig, no_previous: bool = False) -> None:
     """
-    Executes AWSM over a specified date range from the config file.
+    Run AWSM one day at a time over the date range of the config
 
-    Arguments
+    Parameters
     ----------
-        config_file:
-            Path to the configuration file.
-        no_previous:
-            User-specified flag for whether the first day should use a model state for the preceding day
+    config : UserConfig
+        Parsed user config
+    no_previous : bool
+        Start the first day without the previous day output
     """
-    config = parse_config(config_file)
-    first_day = True
-
-    # Days to loop over
-    start_day = pd.to_datetime(
-        config.cfg['time']['start_date'], format=DATE_FORMAT
-    )
-    end_day = pd.to_datetime(
-        config.cfg['time']['end_date'], format=DATE_FORMAT
+    days = pd.date_range(
+        config.cfg['time']['start_date'],
+        config.cfg['time']['end_date'],
+        freq='D',
     )
 
-    # Daily runs
-    while start_day <= end_day:
+    for index, day in enumerate(days):
         new_config = copy.deepcopy(config)
-        overrides = single_day_overrides(start_day)
-
-        if first_day and no_previous:
-            overrides |= previous_day_overrides(new_config, None)
-        else:
-            overrides |= previous_day_overrides(new_config, start_day)
-
-        new_config = apply_overrides(new_config, overrides)
+        previous_day = None if no_previous and index == 0 else day
+        overrides = single_day_overrides(day) | previous_day_overrides(
+            new_config, previous_day
+        )
 
         # Run awsm for the day
-        run_awsm(new_config)
-
-        start_day += pd.to_timedelta(1, unit='D')
-        first_day = False
+        run_awsm(apply_overrides(new_config, overrides))
 
 
-def parse_arguments(args=None):
+def parse_arguments(args: list[str] | None = None) -> argparse.Namespace:
+    """
+    Parse the command line arguments
+
+    Parameters
+    ----------
+    args : list of str, optional
+        Command line arguments. Default: the arguments of the script call
+
+    Returns
+    -------
+    argparse.Namespace
+        Parsed arguments
+    """
     args = sys.argv[1:] if args is None else args
 
     parser = argparse.ArgumentParser(
@@ -262,23 +225,21 @@ def parse_arguments(args=None):
     return parser.parse_args(args)
 
 
-def main():
+def main() -> None:
     args = parse_arguments()
+    config = get_user_config(args.config_file, modules=CORE_CONFIG_MODULES)
 
     # Run a single day only when given a start date via parameters
     if args.start_date is not None:
-        # set dates and paths
-        new_config = mod_config(
-            args.config_file,
-            args.start_date,
-            args.no_previous,
-            args.threshold,
-            args.medium_threshold,
-        )
+        start_date = pd.Timestamp(args.start_date)
+        overrides = single_day_overrides(start_date)
 
-        run_awsm(new_config)
-    else:
-        run_awsm_daily(args.config_file, args.no_previous)
+        if args.threshold:
+            overrides |= threshold_rerun(config, start_date, args.medium_threshold)
+
+        config = apply_overrides(config, overrides)
+
+    run_awsm_daily(config, args.no_previous)
 
 
 if __name__ == '__main__':
