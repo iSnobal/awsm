@@ -66,10 +66,10 @@ def create_netCDF(
         OutputNetcdf.DIMENSIONS[0],
         **OutputNetcdf.COORD_COMPRESSION,
     )
-    x = netcdf_file.createVariable(
+    y = netcdf_file.createVariable(
         "y", "f4", OutputNetcdf.DIMENSIONS[1], **OutputNetcdf.COORD_COMPRESSION
     )
-    y = netcdf_file.createVariable(
+    x = netcdf_file.createVariable(
         "x", "f4", OutputNetcdf.DIMENSIONS[2], **OutputNetcdf.COORD_COMPRESSION
     )
 

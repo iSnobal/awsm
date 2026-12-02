@@ -7,6 +7,8 @@ from awsm.framework.framework import run_awsm
 from awsm.interface.pysnobal_output import (
     EM_VARIABLES,
     SNOW_VARIABLES,
+    X_ATTRIBUTES,
+    Y_ATTRIBUTES,
 )
 from awsm.interface.pysnobal_zarr import ZarrOutput
 from awsm.tests.awsm_test_case_lakes import AWSMTestCaseLakes
@@ -43,6 +45,19 @@ class TestLakes(AWSMTestCaseLakes):
             "em.nc",
             list(EM_VARIABLES),
         )
+
+    def test_coordinate_attributes(self):
+        for filename in ("snow.nc", "em.nc"):
+            with nc.Dataset(self.output_path / filename) as output:
+                for name, attributes in (
+                    ("x", X_ATTRIBUTES),
+                    ("y", Y_ATTRIBUTES),
+                ):
+                    for attribute, value in attributes.items():
+                        self.assertEqual(
+                            output.variables[name].getncattr(attribute),
+                            value,
+                        )
 
 
 class TestLakesZarr(AWSMTestCaseLakes):
