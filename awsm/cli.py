@@ -2,13 +2,17 @@ import argparse
 import copy
 import os
 import sys
-from typing import Tuple, Union
+from pathlib import Path
 
 import pandas as pd
 import pytz
 from inicheck.tools import UserConfig, cast_all_variables, get_user_config
 
 from awsm.framework.framework import run_awsm
+from awsm.interface.pysnobal_output import (
+    NETCDF_OUT_INIT_TYPE,
+)
+from awsm.interface.pysnobal_zarr import ZarrOutput
 from smrf.utils import utils
 
 DATE_FORMAT = '%Y%m%d'
@@ -48,11 +52,13 @@ def output_for_date(config: UserConfig, date: pd.Timestamp):
 
 
 def set_previous_day_outputs(
-    config: UserConfig, start_date: Union[pd.Timestamp, None]
+    config: UserConfig,
+    start_date: pd.Timestamp | None,
 ) -> UserConfig:
     """
-    Set the previous day output for snow and storm days in the config. If "None"
-    is given for the output date, then the variables will be set to that.
+    Set the snow state and storm days from the previous day output in the
+    config to continue the model run. If "None" is given for the output date,
+    then the variables will be set to that.
 
     Parameters
     ----------
@@ -71,9 +77,18 @@ def set_previous_day_outputs(
         previous_output = output_for_date(config, prev_day)
 
         # Snow state variables
-        config.raw_cfg["files"]["init_file"] = os.path.join(
-            previous_output, "snow.nc"
-        )
+        awsm_system = config.cfg["awsm system"]
+        if awsm_system["output_format"] == ZarrOutput.OUTPUT_FORMAT:
+            config.raw_cfg["files"]["init_type"] = ZarrOutput.INIT_TYPE
+            config.raw_cfg["files"]["init_file"] = os.path.join(
+                Path(previous_output).parent,
+                awsm_system["zarr_store"],
+            )
+        else:
+            config.raw_cfg["files"]["init_type"] = NETCDF_OUT_INIT_TYPE
+            config.raw_cfg["files"]["init_file"] = os.path.join(
+                previous_output, "snow.nc"
+            )
         # Snowfall days
         config.raw_cfg["precip"]["storm_days_restart"] = os.path.join(
             previous_output, "storm_days.nc"
@@ -193,16 +208,16 @@ def mod_config(
         # No need to run SMRF again when changing the mass threshold for iSnobal
         config.raw_cfg['awsm master']['run_smrf'] = False
 
-        # Remove files from previous runs before attempting a re-run
-        current_day_output = output_for_date(config, start_date)
+        output_format = config.cfg["awsm system"]["output_format"]
+        if output_format != ZarrOutput.OUTPUT_FORMAT:
+            current_day_output = output_for_date(config, start_date)
+            snow_nc = os.path.join(current_day_output, 'snow.nc')
+            if os.path.exists(snow_nc):
+                os.remove(snow_nc)
 
-        snow_nc = os.path.join(current_day_output, 'snow.nc')
-        if os.path.exists(snow_nc):
-            os.remove(snow_nc)
-
-        em_nc = os.path.join(current_day_output, 'em.nc')
-        if os.path.exists(em_nc):
-            os.remove(em_nc)
+            em_nc = os.path.join(current_day_output, 'em.nc')
+            if os.path.exists(em_nc):
+                os.remove(em_nc)
 
     return apply_and_cast_variables(config)
 

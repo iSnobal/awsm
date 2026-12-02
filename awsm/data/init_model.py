@@ -1,11 +1,11 @@
-import os
 import logging
 
 import netCDF4 as nc
 import numpy as np
-import pandas as pd
 import xarray as xr
 
+from awsm.interface.pysnobal_output import INITIAL_STATE_VARIABLES
+from awsm.interface.pysnobal_zarr import ZarrOutput
 
 C_TO_K = 273.16
 FREEZE = C_TO_K
@@ -58,11 +58,6 @@ class ModelInit:
         self.init_file = cfg["files"]["init_file"]
         self.init_type = cfg["files"]["init_type"]
 
-        if self.init_file is not None:
-            self._logger.info(
-                "Using {} to build model init state.".format(self.init_file)
-            )
-
         # type of model run
         self.model_type = cfg["awsm master"]["model_type"]
         # paths
@@ -88,33 +83,52 @@ class ModelInit:
             if "T_s_l" in self.init:
                 self.init["T_s_l"] += FREEZE
 
-    def get_init_file(self):
+    def get_init_file(self) -> None:
         """
-        Get the necessary data from the init.
-        This will check the model type and the init file and act accordingly.
+        Set the initial snow state from the init file of the configured type,
+        or a zero state when no init file is given.
         """
         # if we have no init info, make zero init
         if self.init_file is None:
             self.get_zero_init()
-        # get init depending on file type
-        elif self.init_type == "netcdf":
-            self.get_netcdf()
-        elif self.init_type == "netcdf_out":
-            self.get_netcdf_out()
+            return
 
-    def get_zero_init(self):
+        self._logger.info(f"Using {self.init_file} to build model init state.")
+
+        if self.init_type == "netcdf":
+            self.get_netcdf()
+            return
+
+        if self.init_type == "netcdf_out":
+            init_data = self.get_netcdf_out()
+        elif self.init_type == ZarrOutput.INIT_TYPE:
+            init_data = self.set_zarr_init()
+
+        self._logger.info(
+            f"Initializing PySnobal with state from {init_data.time.values!s}"
+        )
+
+    def get_zero_init(self) -> None:
         """
-        Set init fields for zero init
+        Initialize the snow state with zero mass and a cold snowpack.
+
+        Sets snow thickness, density, and liquid-water saturation to zero.
+        Snow temperatures are initialized to -75 C.
         """
         self._logger.info("No init file given, using zero fields")
-        self.init["z_s"] = 0.0 * self.topo.mask  # snow depth
-        self.init["rho"] = 0.0 * self.topo.mask  # snow density
 
-        self.init["T_s_0"] = -75.0 * self.topo.mask  # active layer temp
-        self.init["T_s_l"] = -75.0 * self.topo.mask  # lower layer temp
-        self.init["T_s"] = -75.0 * self.topo.mask  # average snow temp
-
-        self.init["h2o_sat"] = 0.0 * self.topo.mask  # percent saturation
+        zero = np.full(self.topo.mask.shape, 0.0)
+        cold = np.full(self.topo.mask.shape, -75.0)
+        self.set_output_init(
+            {
+                "thickness": zero,
+                "snow_density": zero,
+                "temp_surf": cold,
+                "temp_lower": cold,
+                "temp_snowcover": cold,
+                "water_saturation": zero,
+            }
+        )
 
     def get_netcdf(self):
         """
@@ -143,18 +157,22 @@ class ModelInit:
 
         i.close()
 
-    def get_netcdf_out(self):
+    def get_netcdf_out(self) -> xr.Dataset:
         """
         Get init fields from output netcdf for the closest date within
         24 hours of the start date
+
+        Returns
+        -------
+        xarray.Dataset
+            Snow state at the selected time.
         """
 
-        ds = xr.open_dataset(self.init_file)
-
-        # Xarray needs a timezone naive object for selecting
-        init_data = ds.sel(
-            time=self.start_date.replace(tzinfo=None), method="nearest"
-        )
+        with xr.open_dataset(self.init_file) as ds:
+            init_data = ds.sel(
+                time=self.start_date.replace(tzinfo=None),
+                method="nearest",
+            ).load()
         time_diff = self.start_date.tz_localize(None) - init_data.time.values
 
         if (
@@ -165,17 +183,42 @@ class ModelInit:
                 "No time in restart file that is within a day of restart time"
             )
 
-        self._logger.info(
-            "Initializing PySnobal with state from {}".format(
-                str(init_data.time.values)
-            )
+        self.set_output_init(init_data)
+
+        return init_data
+
+    def set_zarr_init(self) -> xr.Dataset:
+        """
+        Set initialization fields from the snow state one hour before the
+        start date.
+
+        Returns
+        -------
+        xarray.Dataset
+            Snow state one hour before the start date.
+        """
+        init_data = ZarrOutput.get_previous_state(
+            self.init_file,
+            self.start_date,
         )
 
-        self.init["z_s"] = init_data.thickness.values
-        self.init["rho"] = init_data.snow_density.values
-        self.init["T_s_0"] = init_data.temp_surf.values
-        self.init["T_s"] = init_data.temp_snowcover.values
-        self.init["T_s_l"] = init_data.temp_lower.values
-        self.init["h2o_sat"] = init_data.water_saturation.values
+        self.set_output_init(init_data)
 
-        ds.close()
+        return init_data
+
+    def set_output_init(self, init_data: xr.Dataset | dict) -> None:
+        """
+        Map output snow-state variables to model initialization fields.
+
+        Parameters
+        ----------
+        init_data : xarray.Dataset or dict
+            Snow state keyed by output variable name
+        """
+        if not isinstance(init_data, dict):
+            init_data = {
+                name: init_data[name].values for name in init_data.variables
+            }
+
+        for output_name, model_name in INITIAL_STATE_VARIABLES.items():
+            self.init[model_name] = init_data[output_name]
