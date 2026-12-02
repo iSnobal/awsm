@@ -28,6 +28,7 @@ from awsm.interface.smrf_connector import SMRFConnector
 
 
 class AWSM:
+    LOG_FILE = "awsm.log"
     # Surface roughness in meters when the topo has none
     DEFAULT_SURFACE_ROUGHNESS = 0.005
 
@@ -87,7 +88,6 @@ class AWSM:
         """
         self.path_wy = water_year_folder(self.settings, self.start_date)
         self.set_path_output()
-        self.path_log = os.path.join(self.path_output, "logs")
 
     def set_path_output(self) -> None:
         """
@@ -101,8 +101,7 @@ class AWSM:
         """
         logfile = None
         if self.settings["awsm system"]["log_to_file"]:
-            date_stamp = os.path.basename(self.path_output).removeprefix("run")
-            logfile = os.path.join(self.path_log, f"log_{date_stamp}.out")
+            logfile = os.path.join(self.path_output, self.LOG_FILE)
 
         self.settings["awsm system"]["log_file"] = logfile
         logger.setup_logging(self.settings["awsm system"], ("awsm", logger.SMRF_LOGGER))
