@@ -39,6 +39,9 @@ class TestAWSMSetup(AWSMTestCase):
         with open(os.path.join(self.awsm.path_wy, "projectDescription.txt")) as f:
             self.assertEqual(f.read(), "fast rme test run")
 
+    def test_settings(self):
+        self.assertIs(self.awsm.settings, self.awsm.config.cfg)
+
     def test_model_settings(self):
         self.assertTrue(self.awsm.do_smrf)
         self.assertEqual(self.awsm.model_type, "ipysnobal")
@@ -55,23 +58,13 @@ class TestAWSMSetup(AWSMTestCase):
         )
 
 
-class TestReadConfig(unittest.TestCase):
-    """
-    Test the error for a config of the wrong type
-    """
-
-    def test_wrong_type(self):
-        with self.assertRaises(TypeError):
-            AWSM.read_config(mock.MagicMock(), 1)
-
-
 class TestParseUpdateWithLidar(unittest.TestCase):
     """
     Test reading the lidar update settings
     """
 
     def test_no_update(self):
-        awsm = mock.MagicMock(config={})
+        awsm = mock.MagicMock(settings={})
 
         AWSM.parse_update_with_lidar(awsm)
 
@@ -79,7 +72,7 @@ class TestParseUpdateWithLidar(unittest.TestCase):
 
     def test_update(self):
         awsm = mock.MagicMock(
-            config={
+            settings={
                 "update depth": {
                     "update": True,
                     "update_file": "depth.nc",
