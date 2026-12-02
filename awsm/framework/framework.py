@@ -26,6 +26,8 @@ from awsm.interface.smrf_connector import SMRFConnector
 
 
 class AWSM:
+    LOG_FILE = "awsm.log"
+
     def __init__(self, config: str | UserConfig) -> None:
         """
         Initialize the model with the config, dates, folders and logging
@@ -87,7 +89,6 @@ class AWSM:
 
         self.path_wy = water_year_folder(self.settings, self.start_date)
         self.set_path_output()
-        self.path_log = os.path.join(self.path_output, "logs")
 
         # name of temporary smrf file to write out
         self.smrfini = os.path.join(self.path_wy, "tmp_smrf_config.ini")
@@ -105,8 +106,7 @@ class AWSM:
         """
         logfile = None
         if self.settings["awsm system"]["log_to_file"]:
-            date_stamp = os.path.basename(self.path_output).removeprefix("run")
-            logfile = os.path.join(self.path_log, f"log_{date_stamp}.out")
+            logfile = os.path.join(self.path_output, self.LOG_FILE)
 
         self.settings["awsm system"]["log_file"] = logfile
         logger.setup_logging(self.settings["awsm system"], ("awsm", logger.SMRF_LOGGER))

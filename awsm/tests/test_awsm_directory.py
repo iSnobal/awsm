@@ -21,11 +21,6 @@ class TestRMEPaths(AWSMTestCase):
             str(self.basin_dir.joinpath(
                 'output/rme/wy1986/rme_test/run19860217_19860217'))
         )
-        self.assertEqual(
-            a.path_log,
-            str(self.basin_dir.joinpath(
-                'output/rme/wy1986/rme_test/run19860217_19860217/logs'))
-        )
 
     def test_directory_creation_wyhr(self):
 
@@ -50,11 +45,6 @@ class TestRMEPaths(AWSMTestCase):
             str(self.basin_dir.joinpath(
                 'output/rme/wy1986/rme_test/run19860217_19860217'))
         )
-        self.assertEqual(
-            a.path_log,
-            str(self.basin_dir.joinpath(
-                'output/rme/wy1986/rme_test/run19860217_19860217/logs'))
-        )
 
     def test_directory_creation_day(self):
 
@@ -73,11 +63,6 @@ class TestRMEPaths(AWSMTestCase):
             a.path_output,
             str(self.basin_dir.joinpath(
                 'output/rme/wy1986/rme_test/run19860217'))
-        )
-        self.assertEqual(
-            a.path_log,
-            str(self.basin_dir.joinpath(
-                'output/rme/wy1986/rme_test/run19860217/logs'))
         )
 
     def test_directory_creation_multiple(self):
@@ -98,12 +83,10 @@ class TestLogging(AWSMTestCase):
         a = AWSM(self.config_file)
 
         self.assertTrue(
-            os.path.isfile(
-                os.path.join(a.path_log, "log_19860217_19860217.out")
-            )
+            os.path.isfile(os.path.join(a.path_output, AWSM.LOG_FILE))
         )
 
-    def test_no_logs_folder(self):
+    def test_no_log_file(self):
         config = self.base_config_copy()
         config.raw_cfg["paths"]["folder_date_style"] = "day"
         config.raw_cfg["awsm system"]["log_to_file"] = False
@@ -112,4 +95,6 @@ class TestLogging(AWSMTestCase):
 
         a = AWSM(config)
 
-        self.assertFalse(os.path.exists(a.path_log))
+        self.assertFalse(
+            os.path.exists(os.path.join(a.path_output, AWSM.LOG_FILE))
+        )
