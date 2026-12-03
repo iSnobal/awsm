@@ -1,3 +1,5 @@
+import os
+
 from inicheck.tools import cast_all_variables
 
 from awsm.framework.framework import AWSM
@@ -85,3 +87,29 @@ class TestRMEPaths(AWSMTestCase):
 
         self.assert_rme_wyhr(a)
         self.assert_rme_wyhr(a2)
+
+
+class TestLogging(AWSMTestCase):
+    """
+    Test where AWSM sends its log
+    """
+
+    def test_log_file(self):
+        a = AWSM(self.config_file)
+
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(a.path_log, f"log_{a.folder_date_stamp}.out")
+            )
+        )
+
+    def test_no_logs_folder(self):
+        config = self.base_config_copy()
+        config.raw_cfg["paths"]["folder_date_style"] = "day"
+        config.raw_cfg["awsm system"]["log_to_file"] = False
+        config.apply_recipes()
+        config = cast_all_variables(config, config.mcfg)
+
+        a = AWSM(config)
+
+        self.assertFalse(os.path.exists(a.path_log))
