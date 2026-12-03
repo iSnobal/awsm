@@ -6,6 +6,8 @@ import pandas as pd
 
 from awsm.interface import pysnobal_io
 from awsm.interface.ingest_data import StateUpdater
+from awsm.interface.pysnobal_output import PREVIOUS_STATE_OFFSET
+from awsm.interface.pysnobal_zarr import ZarrOutput
 from awsm.interface.smrf_connector import SMRFConnector
 from pysnobal import ipysnobal
 from pysnobal import defaults
@@ -122,8 +124,7 @@ class PySnobal:
         # get init params
         self.init = self.awsm.model_init.init
 
-        self.output_rec = ipysnobal.initialize(self.init
-        )
+        self.output_rec = ipysnobal.initialize(self.init)
 
         # create the output files
         pysnobal_io.output_files(
@@ -237,8 +238,8 @@ class PySnobal:
 
         # read in the constants
         c = {}
-        for v in self.awsm.config["ipysnobal constants"]:
-            c[v] = float(self.awsm.config["ipysnobal constants"][v])
+        for v in self.awsm.settings["ipysnobal constants"]:
+            c[v] = float(self.awsm.settings["ipysnobal constants"][v])
         constants.update(c)  # update the default with any user values
 
         return constants
@@ -384,7 +385,7 @@ class PySnobal:
         """
         Load the last time step from the previous day
         """
-        previous_day = self.date_time[0] - timedelta(hours=1)
+        previous_day = self.date_time[0] - PREVIOUS_STATE_OFFSET
         # Temporarily set back to the previous day
         previous_start_date = self.awsm.start_date
         previous_end_date = self.awsm.end_date
@@ -432,10 +433,8 @@ class PySnobal:
 
     def run_ipysnobal(self):
         """
-        Function to run PySnobal from netcdf forcing data.
+        Execute PySnobal from initialization to closing the output files.
         """
-
-        self._logger.info("Initializing PySnobal from netcdf files:")
         self.initialize_ipysnobal()
 
         self.load_first_timestep_inputs()
@@ -453,6 +452,11 @@ class PySnobal:
         if self.awsm.forcing_data_type == "netcdf":
             self.awsm.smrf_connector.close_netcdf_files()
 
-        self.options["output"]["snow"].close()
-        self.options["output"]["em"].close()
+        # Close output files
+        if self.awsm.output_format == ZarrOutput.OUTPUT_FORMAT:
+            self.options["output"]["zarr"].close()
+        else:
+            self.options["output"]["snow"].close()
+            self.options["output"]["em"].close()
+
         self._logger.debug("PySnobal finished.")

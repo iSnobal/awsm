@@ -1,424 +1,383 @@
 import os
+import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytz
 
 from awsm.cli import (
-    DATE_FORMAT,
-    DATE_TIME_FORMAT,
     DAY_HOURS,
     main,
-    mod_config,
-    output_for_date,
     parse_arguments,
+    previous_day_overrides,
     run_awsm_daily,
-    set_previous_day_outputs,
-    set_single_day,
+    single_day_overrides,
+    threshold_rerun,
 )
+from awsm.framework.config import CORE_CONFIG_MODULES
+
+CONFIG_FILE = "/path/to/config.ini"
+START_DATE = "2023-01-03"
+DEFAULT_ARGUMENTS = {
+    "config_file": CONFIG_FILE,
+    "single_day": None,
+    "no_previous": False,
+    "threshold": False,
+    "medium_threshold": 25,
+}
 
 
-class TestOutputForDate(unittest.TestCase):
-    def setUp(self):
-        self.mock_config = MagicMock()
-        self.mock_config.cfg = {
-            "time": {"time_zone": "UTC"},
-            "paths": {
-                "path_dr": "/data/output",
-                "basin": "test_basin",
-                "project_name": "test_project",
-            },
-        }
-
-    @patch('smrf.utils.utils.water_day')
-    def test_output_for_date(self, mock_water_day):
-        test_date = pd.Timestamp("2023-04-15 00:00")
-        mock_water_day.return_value = (197, 2023)
-
-        result = output_for_date(self.mock_config, test_date)
-
-        expected_path = os.path.join(
-            '/data/output',
-            'test_basin',
-            'wy2023',
-            'test_project',
-            f'run{test_date.strftime(DATE_FORMAT)}'
-        )
-        self.assertEqual(result, expected_path)
-        mock_water_day.assert_called_once()
-        # Check that tzinfo is set to UTC
-        called_date = mock_water_day.call_args[0][0]
-        self.assertEqual(called_date.tzinfo, pytz.UTC)
-
-    @patch('smrf.utils.utils.water_day')
-    def test_output_for_date_path_format(self, mock_water_day):
-        test_date = pd.Timestamp("2023-04-15 00:00")
-        mock_water_day.return_value = (94, 2020)
-
-        result = output_for_date(self.mock_config, test_date)
-
-        self.assertTrue(result.endswith('run20230415'))
-        self.assertIn('wy2020', result)
-        self.assertIn('test_basin', result)
-        self.assertIn('test_project', result)
-
-class TestSetPreviousDayOutputs(unittest.TestCase):
-    @patch('awsm.cli.output_for_date')
-    def test_set_previous_day_outputs_sets_paths(self, mock_output_for_date):
-
-        mock_config = MagicMock()
-        mock_config.raw_cfg = {
-            'files': {},
-            'precip': {}
-        }
-        start_date = pd.Timestamp('2023-04-16 00:00')
-        prev_day = start_date - pd.to_timedelta(1, unit='D')
-        prev_output_path = '/path/to/previous_output'
-        mock_output_for_date.return_value = prev_output_path
-
-        result_config = set_previous_day_outputs(mock_config, start_date)
-
-        mock_output_for_date.assert_called_once_with(mock_config, prev_day)
-        self.assertEqual(
-            mock_config.raw_cfg['files']['init_file'],
-            os.path.join(prev_output_path, 'snow.nc')
-        )
-        self.assertEqual(
-            mock_config.raw_cfg['precip']['storm_days_restart'],
-            os.path.join(prev_output_path, 'storm_days.nc')
-        )
-        self.assertIs(result_config, mock_config)
-
-class TestSetSingleDay(unittest.TestCase):
-    def setUp(self):
-        self.mock_config = MagicMock()
-        self.mock_config.raw_cfg = {
-            'time': {}
-        }
-
-    def test_set_single_day_with_datetime(self):
-        start_date_dt = pd.Timestamp('2022-12-01 05:00')
-        config, returned_start_date = set_single_day(self.mock_config, start_date_dt)
-
-        expected_start = pd.to_datetime(start_date_dt)
-        expected_end = expected_start + DAY_HOURS
-
-        self.assertEqual(
-            config.raw_cfg['time']['start_date'],
-            expected_start.strftime(DATE_TIME_FORMAT)
-        )
-        self.assertEqual(
-            config.raw_cfg['time']['end_date'],
-            expected_end.strftime(DATE_TIME_FORMAT)
-        )
-        self.assertEqual(returned_start_date, expected_start)
-
-    def test_set_single_day_returns_same_config_instance(self):
-        start_date = '2021-07-10'
-        config, _ = set_single_day(self.mock_config, start_date)
-        self.assertIs(config, self.mock_config)
-
-class TestModConfig(unittest.TestCase):
-    @patch('awsm.cli.apply_and_cast_variables')
-    def setUp(self, mock_apply_and_cast):
-        config = {
-            "time": {
-                "start_date": "2023-01-01 00:00",
-                "end_date": "2023-01-02 00:00",
-            },
-            "precip": {},
-            "files": {},
-            "grid": {},
-            "awsm master": {},
-        }
-        self.config = MagicMock(raw_cfg=config)
-
-        # Configure mocks
-        self.mock_apply_and_cast = mock_apply_and_cast
-        mock_apply_and_cast.side_effect = lambda config_arg: config_arg
-
-    @patch('awsm.cli.parse_config')
-    def test_mod_config_no_previous_no_threshold(self, mock_parse_config):
-        mock_parse_config.return_value = self.config
-        start_date = '2023-01-03'
-        config_file = '/path/to/config.ini'
-
-        start = pd.Timestamp(f'{start_date} 00:00')
-        end = pd.Timestamp(f'{start_date} 23:00')
-
-        config = mod_config(
-            config_file,
-            start_date,
-            no_previous=True,
-            threshold=False,
-            medium_threshold=25
-        )
-
-        mock_parse_config.assert_called_with(config_file)
-        self.assertEqual(
-            config.raw_cfg['time']['start_date'],
-            start.strftime(DATE_TIME_FORMAT)
-        )
-        self.assertEqual(
-            config.raw_cfg['time']['end_date'],
-            end.strftime(DATE_TIME_FORMAT)
-        )
-        # No previous
-        self.assertEqual(
-            config.raw_cfg['files']['init_type'],
-            None
-        )
-        self.assertEqual(
-            config.raw_cfg['files']['init_file'],
-            None
-        )
-        # No Threshold
-        self.assertEqual(
-            config.raw_cfg['grid'],
-            {}
-        )
-
-    @patch('awsm.cli.set_previous_day_outputs')
-    @patch('awsm.cli.parse_config')
-    def test_mod_config_with_previous_no_threshold(
-        self, mock_parse_config, mock_previous_outputs
-    ):
-        mock_parse_config.return_value = self.config
-        mock_previous_outputs.return_value = self.config
-        start_date = '2023-01-03'
-
-        start = pd.Timestamp(f'{start_date} 00:00')
-        end = pd.Timestamp(f'{start_date} 23:00')
-
-        config = mod_config(
-            '/path/to/config.ini',
-            start_date,
-            no_previous=False,
-            threshold=False,
-            medium_threshold=25
-        )
-
-        self.assertEqual(
-            config.raw_cfg['time']['start_date'],
-            start.strftime(DATE_TIME_FORMAT)
-        )
-        self.assertEqual(
-            config.raw_cfg['time']['end_date'],
-            end.strftime(DATE_TIME_FORMAT)
-        )
-        mock_previous_outputs.assert_called_once()
-
-    @patch('awsm.cli.output_for_date')
-    @patch('awsm.cli.set_previous_day_outputs')
-    @patch('awsm.cli.parse_config')
-    def test_mod_config_with_previous_and_threshold(
-        self, mock_parse_config, mock_previous_outputs, mock_output_for_date
-    ):
-        mock_parse_config.return_value = self.config
-        mock_previous_outputs.return_value = self.config
-        mock_output_for_date.return_value = '/path/to/previous'
-        start_date = '2023-01-03'
-
-        start = pd.Timestamp(f'{start_date} 00:00')
-        end = pd.Timestamp(f'{start_date} 23:00')
-
-        stdout = StringIO()
-
-        with redirect_stdout(stdout):
-            config = mod_config(
-                "/path/to/config.ini",
-                start_date,
-                no_previous=False,
-                threshold=True,
-                medium_threshold=25,
-            )
-
-        self.assertEqual(
-            config.raw_cfg['time']['start_date'],
-            start.strftime(DATE_TIME_FORMAT)
-        )
-        self.assertEqual(
-            config.raw_cfg['time']['end_date'],
-            end.strftime(DATE_TIME_FORMAT)
-        )
-        mock_previous_outputs.assert_called_once()
-        mock_output_for_date.assert_called_once()
-        self.assertEqual(
-            config.raw_cfg['grid']['thresh_medium'],
-            25
-        )
-        self.assertEqual(
-            config.raw_cfg['awsm master']['run_smrf'],
-            False
-        )
-        self.assertTrue(
-            "Running model with medium mass threshold of: 25"
-            in stdout.getvalue()
-        )
-
-class TestRunAwsmDaily(unittest.TestCase):
-    @patch('awsm.cli.apply_and_cast_variables')
-    def setUp(self, mock_apply_and_cast):
-        config = {
-            'time': {
-                'start_date': datetime.strptime(
-                    '2023-01-01 00:00', DATE_TIME_FORMAT
-                ),
-                'end_date': datetime.strptime(
-                    '2023-01-04 23:00', DATE_TIME_FORMAT
-                )
-            },
-        }
-        self.config = MagicMock(cfg=config)
-
-        # Configure mocks
-        self.mock_apply_and_cast = mock_apply_and_cast
-        mock_apply_and_cast.side_effect = lambda config_arg: config_arg
-
-    @patch('awsm.cli.run_awsm')
-    @patch('awsm.cli.set_previous_day_outputs')
-    @patch('awsm.cli.parse_config')
-    def test_run_multiple_days(
-        self, mock_parse_config, mock_previous_outputs, mock_run_awsm
-    ):
-        mock_parse_config.return_value = self.config
-        # Return the config parsed as argument
-        mock_previous_outputs.side_effect = lambda config, day: config
-
-        run_awsm_daily('/path/to/config.ini')
-
-        assert mock_run_awsm.call_count == 4
-        for index, arguments in enumerate(mock_previous_outputs.call_args_list):
-            date = arguments[0][1]
-            self.assertEqual(
-                date,
-                self.config.cfg['time']['start_date'] + pd.Timedelta(days=index)
-            )
-
-    @patch("awsm.cli.run_awsm")
-    @patch("awsm.cli.set_previous_day_outputs")
-    @patch("awsm.cli.parse_config")
-    def test_run_multiple_days_no_previous(
-        self, mock_parse_config, mock_previous_outputs, mock_run_awsm
-    ):
-        mock_parse_config.return_value = self.config
-        # Return the config parsed as argument
-        mock_previous_outputs.side_effect = lambda config, day: config
-
-        run_awsm_daily("/path/to/config.ini", True)
-
-        # Four days as configured in the setUp
-        assert mock_run_awsm.call_count == 4
-
-        # Check that each daily run has the previous day set with the proper date
-        for index, arguments in enumerate(mock_previous_outputs.call_args_list):
-            date = arguments[0][1]
-            if index == 0:
-                # First day will not set previous day inputs
-                self.assertIsNone(date)
-            else:
-                self.assertEqual(
-                    date,
-                    self.config.cfg["time"]["start_date"]
-                    + pd.Timedelta(days=index),
-                )
 class TestParseArguments(unittest.TestCase):
-    def test_parse_minimum_required(self):
-        parsed_args = parse_arguments(
-            ['--config_file', 'config.ini']
-        )
-        assert parsed_args.config_file == 'config.ini'
-        assert parsed_args.start_date is None
-        assert parsed_args.no_previous is False
-        assert parsed_args.threshold is False
-        assert parsed_args.medium_threshold == 25
+    """
+    Test parsing the command line arguments
+    """
 
-    def test_parse_with_start_date(self):
-        parsed_args = parse_arguments(
-            ['--config_file', 'config.ini', '--start_date', '2023-01-01']
+    def test_config_file(self):
+        self.assertEqual(
+            vars(parse_arguments(["--config_file", CONFIG_FILE])),
+            DEFAULT_ARGUMENTS,
         )
-        assert parsed_args.config_file == 'config.ini'
-        assert parsed_args.start_date == '2023-01-01'
-        assert parsed_args.no_previous is False
-        assert parsed_args.threshold is False
-        assert parsed_args.medium_threshold == 25
 
-    def test_parse_no_previous(self):
-        parsed_args = parse_arguments(
-            [
-                '--config_file', 'config.ini',
-                '--start_date', '2023-01-01',
-                '--no_previous',
-            ]
+    def test_single_day(self):
+        self.assertEqual(
+            vars(
+                parse_arguments(
+                    ["--config_file", CONFIG_FILE, "--single_day", START_DATE]
+                )
+            ),
+            {**DEFAULT_ARGUMENTS, "single_day": START_DATE},
         )
-        assert parsed_args.config_file == 'config.ini'
-        assert parsed_args.start_date == '2023-01-01'
-        assert parsed_args.no_previous is True
-        assert parsed_args.threshold is False
-        assert parsed_args.medium_threshold == 25
 
-    def test_parse_threshold(self):
-        parsed_args = parse_arguments(
-            [
-                '--config_file', 'config.ini',
-                '--start_date', '2023-01-01',
-                '--threshold',
-            ]
+    def test_no_previous(self):
+        self.assertEqual(
+            vars(parse_arguments(["--config_file", CONFIG_FILE, "--no_previous"])),
+            {**DEFAULT_ARGUMENTS, "no_previous": True},
         )
-        assert parsed_args.config_file == 'config.ini'
-        assert parsed_args.start_date == '2023-01-01'
-        assert parsed_args.no_previous is False
-        assert parsed_args.threshold is True
-        assert parsed_args.medium_threshold == 25
 
-    def test_parse_threshold_and_value(self):
-        parsed_args = parse_arguments(
-            [
-                '--config_file', 'config.ini',
-                '--start_date', '2023-01-01',
-                '--threshold',
-                '--medium_threshold', '20'
-            ]
+    def test_threshold(self):
+        self.assertEqual(
+            vars(parse_arguments(["--config_file", CONFIG_FILE, "--threshold"])),
+            {**DEFAULT_ARGUMENTS, "threshold": True},
         )
-        assert parsed_args.config_file == 'config.ini'
-        assert parsed_args.start_date == '2023-01-01'
-        assert parsed_args.no_previous is False
-        assert parsed_args.threshold is True
-        assert parsed_args.medium_threshold == 20
 
+    def test_threshold_and_value(self):
+        self.assertEqual(
+            vars(
+                parse_arguments(
+                    [
+                        "--config_file", CONFIG_FILE,
+                        "--threshold",
+                        "--medium_threshold", "20",
+                    ]
+                )
+            ),
+            {**DEFAULT_ARGUMENTS, "threshold": True, "medium_threshold": 20},
+        )
+
+
+@patch("awsm.cli.run_awsm_daily")
+@patch("awsm.cli.apply_overrides")
+@patch("awsm.cli.get_user_config")
 class TestMain(unittest.TestCase):
-    @patch('awsm.cli.mod_config')
-    @patch('awsm.cli.run_awsm_daily')
-    def test_main_runs_awsm_daily(
-        self, mock_awsm_daily, mock_mod_config
-    ):
-        with patch('sys.argv', ['awsm', '-c', 'config.ini']):
+    """
+    Test running the date range of the config or a single day
+    """
+
+    def main(self, *arguments: str) -> None:
+        """
+        Run main with the given command line arguments
+        """
+        with patch("sys.argv", ["awsm", "-c", CONFIG_FILE, *arguments]):
             main()
 
-        assert mock_awsm_daily.call_count == 1
-        assert mock_mod_config.call_count == 0
-
-    @patch('awsm.cli.mod_config')
-    @patch('awsm.cli.run_awsm')
-    @patch('awsm.cli.run_awsm_daily')
-    def test_main_runs_awsm(
-        self, mock_awsm_daily, mock_run_awsm, mock_mod_config
+    def test_daily_runs(
+        self, mock_get_user_config, mock_apply_overrides, mock_run_awsm_daily
     ):
-        updated_config = MagicMock()
-        mock_mod_config.return_value = updated_config
-        arguments = ['awsm', '-c', 'config.ini', '-sd', '2023-10-01']
-        with patch('sys.argv', arguments):
-            main()
+        self.main()
 
-        assert mock_mod_config.call_count == 1
-        assert mock_run_awsm.call_count == 1
-        assert mock_awsm_daily.call_count == 0
+        mock_get_user_config.assert_called_once_with(
+            CONFIG_FILE, modules=CORE_CONFIG_MODULES
+        )
+        mock_apply_overrides.assert_not_called()
+        mock_run_awsm_daily.assert_called_once_with(
+            mock_get_user_config.return_value, False
+        )
 
-        assert mock_mod_config.call_args[0][0] == 'config.ini'
-        assert mock_mod_config.call_args[0][1] == '2023-10-01'
+    def test_no_previous(
+        self, mock_get_user_config, _mock_apply_overrides, mock_run_awsm_daily
+    ):
+        self.main("-np")
 
-        assert mock_run_awsm.call_args[0][0] == updated_config
+        mock_run_awsm_daily.assert_called_once_with(
+            mock_get_user_config.return_value, True
+        )
+
+    def test_single_day(
+        self, mock_get_user_config, mock_apply_overrides, mock_run_awsm_daily
+    ):
+        self.main("-sd", START_DATE)
+
+        mock_apply_overrides.assert_called_once_with(
+            mock_get_user_config.return_value,
+            single_day_overrides(pd.Timestamp(START_DATE)),
+        )
+        mock_run_awsm_daily.assert_called_once_with(
+            mock_apply_overrides.return_value, False
+        )
+
+    @patch("awsm.cli.threshold_rerun", return_value={"grid": {"thresh_medium": 20}})
+    def test_single_day_threshold(
+        self,
+        mock_threshold_rerun,
+        mock_get_user_config,
+        mock_apply_overrides,
+        _mock_run_awsm_daily,
+    ):
+        self.main("-sd", START_DATE, "-t", "-mt", "20")
+
+        mock_threshold_rerun.assert_called_once_with(
+            mock_get_user_config.return_value, pd.Timestamp(START_DATE), 20
+        )
+        mock_apply_overrides.assert_called_once_with(
+            mock_get_user_config.return_value,
+            {
+                **single_day_overrides(pd.Timestamp(START_DATE)),
+                **mock_threshold_rerun.return_value,
+            },
+        )
+
+    @patch("awsm.cli.threshold_rerun")
+    def test_threshold_without_start_date(
+        self,
+        mock_threshold_rerun,
+        mock_get_user_config,
+        mock_apply_overrides,
+        mock_run_awsm_daily,
+    ):
+        self.main("-t")
+
+        mock_threshold_rerun.assert_not_called()
+        mock_apply_overrides.assert_not_called()
+        mock_run_awsm_daily.assert_called_once_with(
+            mock_get_user_config.return_value, False
+        )
+
+
+class TestThresholdRerun(unittest.TestCase):
+    """
+    Test preparing the re-run of a day with a different mass threshold
+    """
+
+    def setUp(self):
+        self.config = MagicMock(cfg={"awsm system": {"output_format": "netcdf"}})
+        self.start = pd.Timestamp(f"{START_DATE} 00:00")
+        self.end = pd.Timestamp(f"{START_DATE} 23:00")
+
+    def threshold_rerun(self) -> tuple[dict, str]:
+        """
+        Run threshold_rerun and return the overrides with the printed output
+        """
+        with redirect_stdout(StringIO()) as stdout:
+            overrides = threshold_rerun(self.config, self.start, 25)
+
+        return overrides, stdout.getvalue()
+
+    def test_overrides(self):
+        with patch("awsm.cli.run_folder", return_value="/path/to/run"):
+            overrides, stdout = self.threshold_rerun()
+
+        self.assertEqual(
+            overrides,
+            {
+                "grid": {"thresh_medium": 25},
+                "awsm master": {"run_smrf": False},
+            },
+        )
+        self.assertIn("Running model with medium mass threshold of: 25", stdout)
+
+    def test_removes_netcdf_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("snow.nc", "em.nc"):
+                open(os.path.join(folder, name), "w").close()
+
+            with patch("awsm.cli.run_folder", return_value=folder) as mock_run_folder:
+                self.threshold_rerun()
+
+            mock_run_folder.assert_called_once_with(
+                self.config.cfg, self.start, self.end
+            )
+            self.assertEqual(os.listdir(folder), [])
+
+    @patch("awsm.cli.os.remove")
+    @patch("awsm.cli.run_folder")
+    def test_keeps_zarr_output(self, mock_run_folder, mock_remove):
+        self.config.cfg["awsm system"]["output_format"] = "zarr"
+
+        self.threshold_rerun()
+
+        mock_run_folder.assert_not_called()
+        mock_remove.assert_not_called()
+
+
+@patch("awsm.cli.run_awsm")
+@patch("awsm.cli.apply_overrides")
+@patch("awsm.cli.previous_day_overrides", return_value={})
+class TestRunAwsmDaily(unittest.TestCase):
+    """
+    Test the daily runs over the date range of the config
+    """
+
+    def setUp(self):
+        self.days = list(pd.date_range("2023-01-01", periods=4, freq="D"))
+        self.end_date = self.days[-1] + DAY_HOURS
+        self.config = MagicMock(
+            cfg={
+                "time": {
+                    "start_date": self.days[0],
+                    "end_date": self.end_date,
+                },
+            }
+        )
+
+    def test_days(
+        self, mock_previous_overrides, mock_apply_overrides, mock_run_awsm
+    ):
+        run_awsm_daily(self.config)
+
+        self.assertEqual(mock_run_awsm.call_count, len(self.days))
+        self.assertEqual(
+            [call.args[1] for call in mock_previous_overrides.call_args_list],
+            self.days,
+        )
+        self.assertEqual(
+            [call.args[1] for call in mock_apply_overrides.call_args_list],
+            [single_day_overrides(day, self.end_date) for day in self.days],
+        )
+
+    def test_partial_last_day(
+        self, _mock_previous_overrides, mock_apply_overrides, _mock_run_awsm
+    ):
+        end_date = self.days[-1] + pd.Timedelta(hours=12)
+        self.config.cfg["time"]["end_date"] = end_date
+
+        run_awsm_daily(self.config)
+
+        self.assertEqual(
+            mock_apply_overrides.call_args_list[-1].args[1],
+            single_day_overrides(self.days[-1], end_date),
+        )
+
+    def test_no_previous(
+        self, mock_previous_overrides, _mock_apply_overrides, mock_run_awsm
+    ):
+        run_awsm_daily(self.config, True)
+
+        self.assertEqual(mock_run_awsm.call_count, len(self.days))
+        # Only the first day starts without the previous day
+        self.assertEqual(
+            [call.args[1] for call in mock_previous_overrides.call_args_list],
+            [None, *self.days[1:]],
+        )
+
+
+class TestSingleDayOverrides(unittest.TestCase):
+    """
+    Test the dates of a single day run
+    """
+
+    def test_single_day(self):
+        self.assertEqual(
+            single_day_overrides(pd.Timestamp("2022-12-01 05:00")),
+            {
+                "time": {
+                    "start_date": "2022-12-01 05:00",
+                    "end_date": "2022-12-02 04:00",
+                }
+            },
+        )
+
+    def test_end_date_within_day(self):
+        self.assertEqual(
+            single_day_overrides(
+                pd.Timestamp("2022-12-01 05:00"), pd.Timestamp("2022-12-01 12:00")
+            ),
+            {
+                "time": {
+                    "start_date": "2022-12-01 05:00",
+                    "end_date": "2022-12-01 12:00",
+                }
+            },
+        )
+
+
+class TestPreviousDayOverrides(unittest.TestCase):
+    """
+    Test continuing from the previous day output
+    """
+
+    def setUp(self):
+        self.config = MagicMock(
+            cfg={
+                "awsm system": {
+                    "output_format": "netcdf",
+                    "zarr_store": "custom.zarr",
+                },
+            }
+        )
+        self.start_date = pd.Timestamp("2023-04-16 00:00")
+        self.prev_day = pd.Timestamp("2023-04-15 00:00")
+        self.prev_output = "/path/to/previous_output"
+
+    @patch("awsm.cli.run_folder")
+    def test_netcdf(self, mock_run_folder):
+        mock_run_folder.return_value = self.prev_output
+
+        overrides = previous_day_overrides(self.config, self.start_date)
+
+        mock_run_folder.assert_called_once_with(
+            self.config.cfg, self.prev_day, self.prev_day + DAY_HOURS
+        )
+        self.assertEqual(
+            overrides,
+            {
+                "files": {
+                    "init_type": "netcdf_out",
+                    "init_file": os.path.join(self.prev_output, "snow.nc"),
+                },
+                "precip": {
+                    "storm_days_restart": os.path.join(
+                        self.prev_output, "storm_days.nc"
+                    ),
+                },
+            },
+        )
+
+    @patch("awsm.cli.water_year_folder", return_value="/path/to")
+    @patch("awsm.cli.run_folder")
+    def test_zarr_store(self, mock_run_folder, mock_water_year_folder):
+        self.config.cfg["awsm system"]["output_format"] = "zarr"
+        mock_run_folder.return_value = self.prev_output
+
+        overrides = previous_day_overrides(self.config, self.start_date)
+
+        mock_water_year_folder.assert_called_once_with(
+            self.config.cfg, self.prev_day
+        )
+        self.assertEqual(
+            overrides["files"],
+            {
+                "init_type": "zarr_out",
+                "init_file": os.path.join("/path/to", "custom.zarr"),
+            },
+        )
+
+    def test_no_previous(self):
+        self.assertEqual(
+            previous_day_overrides(self.config, None),
+            {
+                "files": {"init_type": None, "init_file": None},
+                "precip": {"storm_days_restart": None},
+            },
+        )

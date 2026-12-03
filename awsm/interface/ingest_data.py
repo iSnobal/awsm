@@ -35,10 +35,10 @@ class StateUpdater():
 
         self.tzinfo = myawsm.tzinfo
         # check to see if we're outputting the changes resulting from each update
-        self.update_change_file = myawsm.config['update depth']['update_change_file']
+        self.update_change_file = myawsm.settings['update depth']['update_change_file']
         if self.update_change_file is not None:
-            start_date = myawsm.config['time']['start_date']
-            time_zone = myawsm.config['time']['time_zone']
+            start_date = myawsm.settings['time']['start_date']
+            time_zone = myawsm.settings['time']['time_zone']
             self.delta_ds = self.initialize_update_output(
                 start_date,
                 time_zone,
