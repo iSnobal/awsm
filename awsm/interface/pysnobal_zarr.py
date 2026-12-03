@@ -40,6 +40,8 @@ class ZarrOutput:
     INIT_TYPE = "zarr_out"
     DEFAULT_CHUNK_SIZE = 512
 
+    ICECHUNK_BRANCH = "main"
+
     def __init__(
         self,
         model_init: dict,
@@ -88,7 +90,7 @@ class ZarrOutput:
             )
             try:
                 with xr.open_zarr(
-                    self._repository.readonly_session(branch="main").store
+                    self._repository.readonly_session(branch=self.ICECHUNK_BRANCH).store
                 ) as dataset:
                     self._stored_times = set(dataset["time"].values)
             except GroupNotFoundError:
@@ -99,7 +101,7 @@ class ZarrOutput:
                 local_filesystem_storage(str(self.store))
             )
 
-        self._session = self._repository.writable_session("main")
+        self._session = self._repository.writable_session(self.ICECHUNK_BRANCH)
         return self
 
     @staticmethod
@@ -153,7 +155,9 @@ class ZarrOutput:
             Dataset backed by the latest snapshot on the main branch.
         """
         repository = Repository.open(local_filesystem_storage(str(store)))
-        return xr.open_zarr(repository.readonly_session(branch="main").store)
+        return xr.open_zarr(
+            repository.readonly_session(branch=ZarrOutput.ICECHUNK_BRANCH).store
+        )
 
     def append(
         self,
