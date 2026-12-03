@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+import numpy as np
 import pandas as pd
 
 
@@ -149,6 +150,8 @@ X_ATTRIBUTES = {
 }
 
 NETCDF_OUT_INIT_TYPE = "netcdf_out"
+
+VARIABLE_DTYPE = np.dtype(np.float32).name
 
 # Runs continue from the model state one hour before their start
 PREVIOUS_STATE_OFFSET = pd.Timedelta(hours=1)

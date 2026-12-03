@@ -15,6 +15,7 @@ from awsm.interface.pysnobal_output import (
     INITIAL_STATE_VARIABLES,
     PREVIOUS_STATE_OFFSET,
     SNOW_VARIABLES,
+    VARIABLE_DTYPE,
     X_ATTRIBUTES,
     Y_ATTRIBUTES,
     remove_timezone,
@@ -230,7 +231,7 @@ class ZarrOutput:
         output_variables = {
             name: (
                 ("time", "y", "x"),
-                np.asarray(step_vars[name], dtype="float32")[np.newaxis],
+                np.asarray(step_vars[name], dtype=VARIABLE_DTYPE)[np.newaxis],
             )
             for name in self.variables
         }
@@ -239,8 +240,8 @@ class ZarrOutput:
             output_variables,
             coords={
                 "time": [remove_timezone(timestep).to_datetime64()],
-                "y": np.asarray(self.y, dtype="float32"),
-                "x": np.asarray(self.x, dtype="float32"),
+                "y": np.asarray(self.y, dtype=VARIABLE_DTYPE),
+                "x": np.asarray(self.x, dtype=VARIABLE_DTYPE),
             },
         )
         output.time.attrs = self.time_attrs
@@ -274,12 +275,12 @@ class ZarrOutput:
         )
         encoding = {
             name: {
-                "dtype": "float32",
+                "dtype": VARIABLE_DTYPE,
                 "chunks": chunk_size,
                 "filters": [
                     Quantize(
                         digits=OutputNetcdf.LEAST_SIGNIFICANT_DIGITS,
-                        dtype="float32",
+                        dtype=VARIABLE_DTYPE,
                     )
                 ],
             }
