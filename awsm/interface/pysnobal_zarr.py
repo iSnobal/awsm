@@ -200,9 +200,9 @@ class ZarrOutput:
         """
         Commit the run output transaction and release resources.
         """
-        start = self.start_date.strftime("%Y-%m-%d")
-        end = self.end_date.strftime("%Y-%m-%d")
-        self._session.commit(f"Update PySnobal output for {start} to {end}")
+        start = self.start_date.strftime("%Y-%m-%d %H:%M")
+        end = self.end_date.strftime("%Y-%m-%d %H:%M")
+        self._session.commit(f"Update PySnobal output from {start} to {end}")
 
         self._session = None
         self._repository = None
