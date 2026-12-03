@@ -11,6 +11,7 @@ from smrf.utils.spatialnc import add_proj, add_proj_from_file
 from awsm.interface.pysnobal_output import (
     EM_VARIABLES,
     SNOW_VARIABLES,
+    VARIABLE_DTYPE,
     X_ATTRIBUTES,
     Y_ATTRIBUTES,
 )
@@ -62,15 +63,21 @@ def create_netCDF(
     # Variables for dimensions
     time = netcdf_file.createVariable(
         "time",
-        "f4",
+        VARIABLE_DTYPE,
         OutputNetcdf.DIMENSIONS[0],
         **OutputNetcdf.COORD_COMPRESSION,
     )
     y = netcdf_file.createVariable(
-        "y", "f4", OutputNetcdf.DIMENSIONS[1], **OutputNetcdf.COORD_COMPRESSION
+        "y",
+        VARIABLE_DTYPE,
+        OutputNetcdf.DIMENSIONS[1],
+        **OutputNetcdf.COORD_COMPRESSION,
     )
     x = netcdf_file.createVariable(
-        "x", "f4", OutputNetcdf.DIMENSIONS[2], **OutputNetcdf.COORD_COMPRESSION
+        "x",
+        VARIABLE_DTYPE,
+        OutputNetcdf.DIMENSIONS[2],
+        **OutputNetcdf.COORD_COMPRESSION,
     )
 
     time.units = "hours since %s" % start_date.tz_localize(None)
@@ -106,7 +113,7 @@ def create_variables(netcdf_file: nc.Dataset, variables: dict, myawsm):
         if variable.lower() in myawsm.pysnobal_output_vars:
             nc_variable = netcdf_file.createVariable(
                 variable,
-                "f4",
+                VARIABLE_DTYPE,
                 OutputNetcdf.DIMENSIONS,
                 **OutputNetcdf.COMPRESSION,
                 least_significant_digit=OutputNetcdf.LEAST_SIGNIFICANT_DIGITS,
