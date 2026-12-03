@@ -131,9 +131,7 @@ SNOW_VARIABLES = {
 }
 
 INITIAL_STATE_VARIABLES = {
-    name: spec.model_name
-    for name, spec in SNOW_VARIABLES.items()
-    if spec.init_state
+    name: spec.model_name for name, spec in SNOW_VARIABLES.items() if spec.init_state
 }
 
 Y_ATTRIBUTES = {

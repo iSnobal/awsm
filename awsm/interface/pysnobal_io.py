@@ -148,9 +148,7 @@ def output_files(options, init, start_date, myawsm):
     em_variables = {
         "name": list(EM_VARIABLES),
         "units": [spec.units for spec in EM_VARIABLES.values()],
-        "description": [
-            spec.description for spec in EM_VARIABLES.values()
-        ],
+        "description": [spec.description for spec in EM_VARIABLES.values()],
     }
 
     file_path = os.path.join(options["output"]["location"], myawsm.em_name + ".nc")
@@ -167,9 +165,7 @@ def output_files(options, init, start_date, myawsm):
     snow_variables = {
         "name": list(SNOW_VARIABLES),
         "units": [spec.units for spec in SNOW_VARIABLES.values()],
-        "description": [
-            spec.description for spec in SNOW_VARIABLES.values()
-        ],
+        "description": [spec.description for spec in SNOW_VARIABLES.values()],
     }
 
     file_path = os.path.join(options["output"]["location"], myawsm.snow_name + ".nc")
@@ -192,14 +188,8 @@ def output_timestep(s, tstep, options, output_vars):
 
     """
 
-    em = {
-        name: copy(s[spec.model_name])
-        for name, spec in EM_VARIABLES.items()
-    }
-    snow = {
-        name: copy(s[spec.model_name])
-        for name, spec in SNOW_VARIABLES.items()
-    }
+    em = {name: copy(s[spec.model_name]) for name, spec in EM_VARIABLES.items()}
+    snow = {name: copy(s[spec.model_name]) for name, spec in SNOW_VARIABLES.items()}
 
     # convert from K to C
     snow["temp_snowcover"] -= FREEZE

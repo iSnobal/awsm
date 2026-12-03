@@ -143,7 +143,7 @@ class ZarrOutput:
     @staticmethod
     def open_dataset(store: str | Path) -> xr.Dataset:
         """
-        Open the latest Icechunk snapshot as an xarray dataset.
+        Open the latest Icechunk snapshot as an Xarray dataset.
 
         Parameters
         ----------
@@ -167,7 +167,7 @@ class ZarrOutput:
         timestep: datetime,
     ) -> None:
         """
-        Write one model timestep to the run transaction.
+        Write one model timestep to the current session transaction.
 
         Parameters
         ----------
@@ -214,7 +214,7 @@ class ZarrOutput:
         timestep: datetime,
     ) -> xr.Dataset:
         """
-        Prepare the dataset to write for one model timestep.
+        Prepare a dataset to write for one model timestep.
 
         Parameters
         ----------
