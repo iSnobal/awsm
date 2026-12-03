@@ -167,7 +167,7 @@ class PySnobal:
         config["output"] = {
             "frequency": self.awsm.output_freq,
             "location": self.awsm.path_output,
-            "nthreads": self.awsm.ipy_threads,
+            "nthreads": self.awsm.ithreads,
             "output_mode": "data",
             "out_filename": None,
         }
@@ -319,7 +319,7 @@ class PySnobal:
             self.options["constants"],
             self.params,
             first_step=first_step,
-            nthreads=self.awsm.ipy_threads,
+            nthreads=self.awsm.ithreads,
         )
 
         if rt != -1:
@@ -408,10 +408,9 @@ class PySnobal:
 
     def load_first_timestep_inputs(self):
         """
-        When run on the first day of the simulation year (10/01), take the 0
-        hour as the initial hour. Other cases include starting on a non-zero
-        hour. When starting on the zero hour during the simulation year, look
-        back to the previous day.
+        Load the inputs for the first time step. A run that starts at hour 0
+        with an init file takes them from the last time step of the previous
+        day. Otherwise, the first time step provides them and is not run.
         """
         self._logger.info("  * Getting inputs for first timestep")
 

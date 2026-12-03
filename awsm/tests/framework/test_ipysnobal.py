@@ -12,23 +12,91 @@ from awsm.tests.awsm_test_case_lakes import AWSMTestCaseLakes
 
 class TestPySnobal(AWSMTestCaseLakes):
     """
-    Testing using Lakes:
-        - ipysnobal
-        - initialize from init.nc file
-        - loading from netcdf
+    Tests for PySnobal using the Lakes basin with a netCDF init file
+    and netCDF forcing data.
     """
 
     def setUp(self):
         super().setUp()
 
-        self.run_config.raw_cfg['time']['start_date'] = '2019-10-01 00:00'
-        self.run_config.raw_cfg['files']['init_type'] = 'netcdf'
+        self.run_config.raw_cfg["time"]["start_date"] = "2019-10-01 00:00"
+        self.run_config.raw_cfg["files"]["init_type"] = "netcdf"
 
         self.run_config.apply_recipes()
         run_config = cast_all_variables(self.run_config, self.run_config.mcfg)
         awsm_run = AWSM(run_config)
         self.subject = PySnobal(awsm_run)
         self.subject.initialize_ipysnobal()
+
+    def output_times(self, frequency: int, start: str) -> list:
+        """
+        Run output_timestep for each hour from start to the end of 2019-10-01.
+
+        Parameters
+        ----------
+        frequency : int
+            Output frequency in hours.
+        start : str
+            First time step of the run.
+
+        Returns
+        -------
+        list
+            Time steps that were written to the output files.
+        """
+        self.subject.options["output"]["frequency"] = frequency
+        self.subject.date_time = pd.date_range(
+            start, "2019-10-01 23:00", freq=timedelta(minutes=60)
+        )
+
+        with patch("awsm.interface.ipysnobal.pysnobal_io.output_timestep") as mock_io:
+            for index, time in enumerate(self.subject.date_time):
+                self.subject.step_index = index
+                self.subject.time_step = time
+                self.subject.output_timestep()
+
+        return [args[0][1] for args in mock_io.call_args_list]
+
+    def load_first_timestep_inputs(
+        self, first_time: str, init_file: str | None
+    ) -> None:
+        """
+        Run load_first_timestep_inputs for a run with a single time step.
+
+        Parameters
+        ----------
+        first_time : str
+            Time step of the run.
+        init_file : str or None
+            Init file of the model, None when the run has none.
+        """
+        self.subject.date_time = [pd.Timestamp(first_time)]
+        self.subject.awsm.model_init.init_file = init_file
+
+        self.subject.load_first_timestep_inputs()
+
+    # output_timestep
+
+    def test_output_timestep_24hrs(self):
+        output_times = self.output_times(24, "2019-10-01 00:00")
+
+        # First and last time step
+        assert output_times == list(self.subject.date_time[[0, -1]])
+
+    def test_output_timestep_6hrs(self):
+        output_times = self.output_times(6, "2019-10-01 00:00")
+
+        assert output_times == list(self.subject.date_time[[0, 6, 12, 18, -1]])
+
+    def test_output_timestep_last_one(self):
+        output_times = self.output_times(24, "2019-10-01 10:00")
+
+        assert output_times == [self.subject.date_time[-1]]
+
+    def test_output_timestep_first_water_year_day(self):
+        output_times = self.output_times(24, "2019-10-01 01:00")
+
+        assert output_times == [self.subject.date_time[-1]]
 
     @patch("awsm.interface.ipysnobal.SMRFConnector")
     def test_load_previous_day_attributes(self, mock_smrf):
@@ -46,15 +114,16 @@ class TestPySnobal(AWSMTestCaseLakes):
         assert awsm_mock.start_date == start_date
         assert awsm_mock.end_date == end_date
         # One for the previous day and one to set it back
-        assert awsm_mock.method_calls == [call.set_path_output(), call.set_path_output()]
+        assert awsm_mock.method_calls == [
+            call.set_path_output(),
+            call.set_path_output(),
+        ]
 
-    @patch.object(
-        awsm.interface.smrf_connector.SMRFConnector, "get_timestep_netcdf"
-    )
+    @patch.object(awsm.interface.ipysnobal.SMRFConnector, "get_timestep_netcdf")
     @patch("netCDF4.Dataset")
     def test_load_previous_day_file_loading(self, mock_nc_file, _mock_smrf):
         self.subject.load_previous_day()
-        # Grab the last two path elements for each openend file
+        # Grab the last two path elements for each opened file
         opened_files = [
             "/".join(file[0][0].rsplit("/", 2)[-2:])
             for file in mock_nc_file.call_args_list
@@ -73,9 +142,7 @@ class TestPySnobal(AWSMTestCaseLakes):
 
     @patch("netCDF4.Dataset")
     @patch.object(awsm.interface.ipysnobal.SMRFConnector, "get_timestep_netcdf")
-    def test_load_previous_day_data_loading(
-        self, mock_smrf_connector, _mock_nc_file
-    ):
+    def test_load_previous_day_data_loading(self, mock_smrf_connector, _mock_nc_file):
         mock_data = MagicMock()
         mock_smrf_connector.return_value = mock_data
 
@@ -99,7 +166,7 @@ class TestPySnobal(AWSMTestCaseLakes):
 
         mock_temperature.assert_called_once_with(mock_data)
 
-    @patch('awsm.interface.ipysnobal.SMRFConnector')
+    @patch("awsm.interface.ipysnobal.SMRFConnector")
     def test_load_previous_day_file_close(self, mock_smrf_connector):
         self.subject.load_previous_day()
 
@@ -107,114 +174,34 @@ class TestPySnobal(AWSMTestCaseLakes):
 
     @patch("netCDF4.Dataset")
     @patch.object(awsm.interface.ipysnobal.PySnobal, "load_previous_day")
-    def test_load_first_timestep_inputs_previous_day(
-        self, mock_load_day, _mock_nc
-    ):
-        self.subject.date_time = [
-            pd.Timestamp('2019-10-01 00:00')
-        ]
-        self.subject.awsm.model_init.init_file = MagicMock()
-
-        self.subject.load_first_timestep_inputs()
+    def test_load_first_timestep_inputs_previous_day(self, mock_load_day, _mock_nc):
+        self.load_first_timestep_inputs("2019-10-01 00:00", MagicMock())
 
         mock_load_day.assert_called_once()
 
     @patch("netCDF4.Dataset")
     @patch.object(awsm.interface.ipysnobal.PySnobal, "get_timestep_inputs")
-    def test_load_first_timestep_inputs_first_timestep(
-        self, mock_timestamp, _mock_nc
-    ):
-        self.subject.date_time = [
-            pd.Timestamp('2019-10-01 00:00')
-        ]
-        self.subject.awsm.model_init.init_file = None
-
-        assert len(self.subject.date_time) == 1
-
-        self.subject.load_first_timestep_inputs()
+    def test_load_first_timestep_inputs_first_timestep(self, mock_timestamp, _mock_nc):
+        self.load_first_timestep_inputs("2019-10-01 00:00", None)
 
         mock_timestamp.assert_called_once()
         assert len(self.subject.date_time) == 0
 
     @patch("netCDF4.Dataset")
     @patch.object(awsm.interface.ipysnobal.PySnobal, "get_timestep_inputs")
-    def test_load_first_timestep_inputs_non_zero_hour(
-        self, mock_timestamp, _mock_nc
-    ):
-        self.subject.date_time = [
-            pd.Timestamp('2019-10-01 06:00')
-        ]
-        self.subject.awsm.model_init.init_file = MagicMock()
-
-        assert len(self.subject.date_time) == 1
-
-        self.subject.load_first_timestep_inputs()
+    def test_load_first_timestep_inputs_non_zero_hour(self, mock_timestamp, _mock_nc):
+        self.load_first_timestep_inputs("2019-10-01 06:00", MagicMock())
 
         mock_timestamp.assert_called_once()
         assert len(self.subject.date_time) == 0
 
-    @patch("awsm.interface.ipysnobal.pysnobal_io.output_timestep")
-    def test_output_timestep_24hrs(self, mock_io):
-        self.subject.options["output"]["frequency"] = 24
-        self.subject.date_time = pd.date_range(
-            "2019-10-01 00:00", "2019-10-01 23:00", freq=timedelta(minutes=60)
-        )
+    @patch.object(awsm.interface.ipysnobal.PySnobal, "run_full_timestep")
+    @patch.object(awsm.interface.ipysnobal.PySnobal, "load_first_timestep_inputs")
+    @patch.object(awsm.interface.ipysnobal.PySnobal, "initialize_ipysnobal")
+    def test_run_ipysnobal_file_close(self, _mock_init, _mock_inputs, _mock_step):
+        self.subject.awsm.smrf_connector = MagicMock()
+        self.subject.options = {"output": {"snow": MagicMock(), "em": MagicMock()}}
 
-        for index, time in enumerate(self.subject.date_time):
-            self.subject.step_index = index
-            self.subject.time_step = time
-            self.subject.output_timestep()
+        self.subject.run_ipysnobal()
 
-        # First and last time step
-        assert mock_io.call_count == 2
-        assert mock_io.call_args_list[0][0][1] == self.subject.date_time[0]
-        assert mock_io.call_args_list[1][0][1] == self.subject.date_time[-1]
-
-    @patch("awsm.interface.ipysnobal.pysnobal_io.output_timestep")
-    def test_output_timestep_6hrs(self, mock_io):
-        self.subject.options["output"]["frequency"] = 6
-        self.subject.date_time = pd.date_range(
-            "2019-10-01 00:00", "2019-10-01 23:00", freq=timedelta(minutes=60)
-        )
-
-        for index, time in enumerate(self.subject.date_time):
-            self.subject.step_index = index
-            self.subject.time_step = time
-            self.subject.output_timestep()
-
-        assert mock_io.call_count == 5
-        assert mock_io.call_args_list[0][0][1] == self.subject.date_time[0]
-        assert mock_io.call_args_list[1][0][1] == self.subject.date_time[6]
-        assert mock_io.call_args_list[2][0][1] == self.subject.date_time[12]
-        assert mock_io.call_args_list[3][0][1] == self.subject.date_time[18]
-        assert mock_io.call_args_list[4][0][1] == self.subject.date_time[-1]
-
-    @patch("awsm.interface.ipysnobal.pysnobal_io.output_timestep")
-    def test_output_timestep_last_one(self, mock_io):
-        self.subject.options["output"]["frequency"] = 24
-        self.subject.date_time = pd.date_range(
-            "2019-10-01 10:00", "2019-10-01 23:00", freq=timedelta(minutes=60)
-        )
-
-        for index, time in enumerate(self.subject.date_time):
-            self.subject.step_index = index
-            self.subject.time_step = time
-            self.subject.output_timestep()
-
-        assert mock_io.call_count == 1
-        assert mock_io.call_args[0][1] == self.subject.date_time[-1]
-
-    @patch("awsm.interface.ipysnobal.pysnobal_io.output_timestep")
-    def test_output_timestep_first_water_year_day(self, mock_io):
-        self.subject.options["output"]["frequency"] = 24
-        self.subject.date_time = pd.date_range(
-            "2019-10-01 01:00", "2019-10-01 23:00", freq=timedelta(minutes=60)
-        )
-
-        for index, time in enumerate(self.subject.date_time):
-            self.subject.step_index = index
-            self.subject.time_step = time
-            self.subject.output_timestep()
-
-        assert mock_io.call_count == 1
-        assert mock_io.call_args[0][1] == self.subject.date_time[-1]
+        self.subject.awsm.smrf_connector.close_netcdf_files.assert_called_once()
