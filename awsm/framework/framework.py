@@ -1,3 +1,8 @@
+try:
+       from ..interface import default_connector as DefaultConnector
+except ImportError:
+        from awsm.interface.smrf_connector import SMRFConnector as DefaultConnector
+
 import logging
 import os
 import sys
@@ -48,7 +53,8 @@ class AWSM:
         self.load_topo()
         self.backup_config()
 
-        self.smrf_connector = SMRFConnector(self)
+        # self.smrf_connector = SMRFConnector(self)
+        self.smrf_connector = DefaultConnector(self)
 
         # if we have a model, initialize it
         if self.model_type is not None:
