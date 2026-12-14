@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import xarray as xr
-from icechunk import Repository, local_filesystem_storage
+from icechunk import Repository, local_filesystem_storage, set_logs_filter
 from icechunk.xarray import to_icechunk
 from smrf.output.output_netcdf import OutputNetcdf
 from smrf.utils.spatialnc import add_proj_from_file
@@ -20,6 +20,9 @@ from awsm.interface.pysnobal_output import (
     Y_ATTRIBUTES,
     remove_timezone,
 )
+
+# Hide the warning that local file storage is not safe for concurrent commits
+set_logs_filter("icechunk_arrow_object_store=error")
 
 
 class ZarrOutput:
