@@ -69,6 +69,9 @@ optional arguments:
                         Set the medium mass threshold. Default: 25
 ```
 
+# Documentation
+* [Model output](docs/model_output.rst): NetCDF and Zarr output options and their variables
+
 # Citation
 Each release of AWSM triggers a DOI via Zenodo and
 [all versions can be found here](https://zenodo.org/search?q=parent.id%3A6543918&f=allversions%3Atrue&l=list&p=1&s=10&sort=version)
