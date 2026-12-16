@@ -19,11 +19,6 @@ class TestRMEPaths(AWSMTestCase):
             str(self.basin_dir.joinpath(
                 'output/rme/wy1986/rme_test/run19860217_19860217'))
         )
-        self.assertEqual(
-            a.path_log,
-            str(self.basin_dir.joinpath(
-                'output/rme/wy1986/rme_test/run19860217_19860217/logs'))
-        )
 
     def test_directory_creation_wyhr(self):
 
@@ -48,11 +43,6 @@ class TestRMEPaths(AWSMTestCase):
             str(self.basin_dir.joinpath(
                 'output/rme/wy1986/rme_test/run19860217_19860217'))
         )
-        self.assertEqual(
-            a.path_log,
-            str(self.basin_dir.joinpath(
-                'output/rme/wy1986/rme_test/run19860217_19860217/logs'))
-        )
 
     def test_directory_creation_day(self):
 
@@ -71,11 +61,6 @@ class TestRMEPaths(AWSMTestCase):
             a.path_output,
             str(self.basin_dir.joinpath(
                 'output/rme/wy1986/rme_test/run19860217'))
-        )
-        self.assertEqual(
-            a.path_log,
-            str(self.basin_dir.joinpath(
-                'output/rme/wy1986/rme_test/run19860217/logs'))
         )
 
     def test_directory_creation_multiple(self):

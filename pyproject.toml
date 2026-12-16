@@ -30,10 +30,18 @@ docs = ["sphinx", "sphinx-rtd-theme"]
 all = ["awsm[docs]"]
 
 [tool.setuptools]
-packages = ["awsm"]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+include = ["awsm*"]
+exclude = ["awsm.tests*"]
 
 [tool.setuptools.package-data]
-awsm = ["framework/CoreConfig.ini", "framework/recipes.ini"]
+awsm = [
+    "framework/CoreConfig.ini",
+    "framework/recipes.ini",
+    "framework/changelog.ini",
+]
 
 [tool.setuptools_scm]
 local_scheme = "node-and-date"

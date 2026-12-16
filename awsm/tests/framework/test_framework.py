@@ -40,6 +40,9 @@ class TestAWSMSetup(AWSMTestCase):
         with open(os.path.join(self.awsm.path_wy, "projectDescription.txt")) as f:
             self.assertEqual(f.read(), "fast rme test run")
 
+    def test_settings(self):
+        self.assertIs(self.awsm.settings, self.awsm.config.cfg)
+
     def test_model_settings(self):
         self.assertTrue(self.awsm.do_smrf)
         self.assertEqual(self.awsm.model_type, "ipysnobal")
@@ -70,12 +73,10 @@ class TestLogging(AWSMTestCase):
         a = AWSM(self.config_file)
 
         self.assertTrue(
-            os.path.isfile(
-                os.path.join(a.path_log, f"log_{a.folder_date_stamp}.out")
-            )
+            os.path.isfile(os.path.join(a.path_output, AWSM.LOG_FILE))
         )
 
-    def test_no_logs_folder(self):
+    def test_no_log_file(self):
         config = self.base_config_copy()
         config.raw_cfg["paths"]["folder_date_style"] = "day"
         config.raw_cfg["awsm system"]["log_to_file"] = False
@@ -86,17 +87,9 @@ class TestLogging(AWSMTestCase):
             a = AWSM(config)
 
         self.assertIsNone(setup.call_args.args[0]["log_file"])
-        self.assertFalse(os.path.exists(a.path_log))
-
-
-class TestReadConfig(unittest.TestCase):
-    """
-    Test the error for a config of the wrong type
-    """
-
-    def test_wrong_type(self):
-        with self.assertRaises(TypeError):
-            AWSM.read_config(mock.MagicMock(), 1)
+        self.assertFalse(
+            os.path.exists(os.path.join(a.path_output, AWSM.LOG_FILE))
+        )
 
 
 class TestParseUpdateWithLidar(unittest.TestCase):
@@ -105,7 +98,7 @@ class TestParseUpdateWithLidar(unittest.TestCase):
     """
 
     def test_no_update(self):
-        awsm = mock.MagicMock(config={})
+        awsm = mock.MagicMock(settings={})
 
         AWSM.parse_update_with_lidar(awsm)
 
@@ -113,7 +106,7 @@ class TestParseUpdateWithLidar(unittest.TestCase):
 
     def test_update(self):
         awsm = mock.MagicMock(
-            config={
+            settings={
                 "update depth": {
                     "update": True,
                     "update_file": "depth.nc",

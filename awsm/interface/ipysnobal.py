@@ -238,8 +238,8 @@ class PySnobal:
 
         # read in the constants
         c = {}
-        for v in self.awsm.config["ipysnobal constants"]:
-            c[v] = float(self.awsm.config["ipysnobal constants"][v])
+        for v in self.awsm.settings["ipysnobal constants"]:
+            c[v] = float(self.awsm.settings["ipysnobal constants"][v])
         constants.update(c)  # update the default with any user values
 
         return constants

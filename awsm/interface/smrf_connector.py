@@ -6,6 +6,7 @@ from types import MappingProxyType
 
 import numpy as np
 import netCDF4 as nc
+from inicheck.config import MasterConfig
 from smrf.framework.model_framework import run_smrf
 
 
@@ -35,22 +36,22 @@ class SMRFConnector:
 
         self._logger.info("SMRFConnector initialized")
 
-    def create_smrf_config(self):
+    def create_smrf_config(self) -> None:
         """
         Create a smrf config for running standard :mod: `smr` run. Use the
-        :mod: `AWSM` config and remove the sections specific to :mod: `AWSM`.
-        We do this because these sections will break the config checker utility
+        :mod: `AWSM` config and keep only the sections of :mod: `SMRF`.
+        We do this because the AWSM sections will break the config checker
+        utility
         """
         self.myawsm._logger.info("Making SMRF config")
 
-        delete_keys = self.myawsm.awsm_config_sections
+        smrf_sections = MasterConfig(modules="smrf").cfg.keys()
 
-        # Write out config file to run smrf and delete only awsm sections
-        smrf_config = copy.deepcopy(self.myawsm.ucfg)
+        smrf_config = copy.deepcopy(self.myawsm.config)
         smrf_config.cfg = {
             key: item
-            for key, item in self.myawsm.ucfg.cfg.items()
-            if key not in delete_keys  # noqa
+            for key, item in self.myawsm.settings.items()
+            if key in smrf_sections
         }
 
         # make sure start and end date are correcting
