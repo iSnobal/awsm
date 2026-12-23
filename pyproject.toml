@@ -15,7 +15,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    'smrf @ git+https://github.com/iSnobal/smrf.git@20261124',
+    'smrf @ git+https://github.com/iSnobal/smrf.git@20261218',
     'pysnobal @ git+https://github.com/iSnobal/pysnobal.git@20261124',
 ]
 
